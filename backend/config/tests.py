@@ -312,3 +312,30 @@ class ProductionSettingsSecurityTests(SimpleTestCase):
         })
         self.assertNotEqual(code, 0)
         self.assertIn('ImproperlyConfigured', stdout + stderr)
+
+    def test_docker_entrypoint_and_dockerfile_startup_migrations(self) -> None:
+        entrypoint_path = settings.BASE_DIR / 'entrypoint.sh'
+        dockerfile_path = settings.BASE_DIR / 'Dockerfile'
+
+        self.assertTrue(entrypoint_path.is_file(), 'backend/entrypoint.sh must exist')
+        self.assertTrue(dockerfile_path.is_file(), 'backend/Dockerfile must exist')
+
+        entrypoint_raw = entrypoint_path.read_bytes()
+        self.assertNotIn(b'\r', entrypoint_raw, 'entrypoint.sh must strictly use Unix LF line endings (no CR)')
+
+        entrypoint_text = entrypoint_raw.decode('utf-8')
+        self.assertIn('python manage.py migrate --noinput --settings=config.settings.prod', entrypoint_text)
+        self.assertIn('exec gunicorn config.wsgi:application', entrypoint_text)
+        self.assertIn('--bind "0.0.0.0:${PORT:-8000}"', entrypoint_text)
+        self.assertIn('--workers "${WEB_CONCURRENCY:-2}"', entrypoint_text)
+        self.assertIn('--threads "${GUNICORN_THREADS:-2}"', entrypoint_text)
+        self.assertIn('--timeout 120', entrypoint_text)
+        self.assertIn('--access-logfile -', entrypoint_text)
+        self.assertIn('--error-logfile -', entrypoint_text)
+        self.assertIn('SKIP_MIGRATIONS', entrypoint_text)
+        self.assertIn('exit 1', entrypoint_text)
+
+        dockerfile_text = dockerfile_path.read_text(encoding='utf-8')
+        self.assertIn('RUN chmod +x /app/entrypoint.sh', dockerfile_text)
+        self.assertIn('ENTRYPOINT ["/app/entrypoint.sh"]', dockerfile_text)
+        self.assertNotIn('RUN python manage.py migrate', dockerfile_text, 'Migrations must never run during image build')

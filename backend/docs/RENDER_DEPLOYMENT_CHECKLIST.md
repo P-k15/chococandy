@@ -13,11 +13,11 @@ Target architecture:
 - **Repository:** `https://github.com/P-k15/chococandy`
 - **Branch:** `main`
 - **Root Directory:** `backend`
-- **Runtime:** **Docker** (uses `backend/Dockerfile`, which pre-collects compressed static files and starts `gunicorn` on `0.0.0.0:$PORT`)
+- **Runtime:** **Docker** (uses `backend/Dockerfile` and `backend/entrypoint.sh`, which automatically applies database migrations on container startup before launching `gunicorn` on `0.0.0.0:$PORT`)
   - *Alternative native Python runtime (if not using Docker):*
     - **Build Command:** `pip install -r requirements.txt && SECRET_KEY="build-only-collectstatic-placeholder-key-0123456789abcdef0123456789" DATABASE_NAME=b DATABASE_USER=b DATABASE_PASSWORD=BuildOnlyUnusedSecret987 DATABASE_HOST=127.0.0.1 ALLOWED_HOSTS=localhost CORS_ALLOWED_ORIGINS=https://chococandy.pages.dev FRONTEND_URL=https://chococandy.pages.dev python manage.py collectstatic --noinput --settings=config.settings.prod`
     - **Start Command:** `gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --threads 2 --timeout 120 --access-logfile - --error-logfile -`
-- **Pre-Deploy Command:** `python manage.py migrate --noinput --settings=config.settings.prod`
+- **Pre-Deploy Command:** Leave blank when using Docker (especially on Render Free tier where pre-deploy jobs and shell access are unavailable). Migrations run automatically inside `entrypoint.sh` before Gunicorn binds.
 - **Health Check Path:** `/api/health/` (returns HTTP `200 OK` without coupling to DB startup timing)
 
 ---
@@ -79,11 +79,13 @@ Or discrete variables:
 
 1. Provision a **brand-new managed PostgreSQL** instance/database (separate from local `cocodly_db`). Do **not** restore local development dumps or test customer/admin/order rows.
 2. Verify SSL enforcement (`sslmode=require`).
-3. Confirm schema migration runs cleanly on Render Pre-Deploy (or once from Render Shell):
+3. **Automated Container Migrations:**
+   On Render Free tier (which does not provide shell access or paid pre-deploy jobs), database migrations are applied automatically at container startup by `/app/entrypoint.sh` before Gunicorn starts:
    ```bash
-   python manage.py check --deploy --settings=config.settings.prod
    python manage.py migrate --noinput --settings=config.settings.prod
    ```
+   If migrations fail, the entrypoint halts startup with exit code 1 and logs the failure to Render's service log, preventing broken schemas from serving live traffic.
+   *(Optional emergency bypass: set `SKIP_MIGRATIONS=True` in Render environment variables if running a dedicated non-web task).*
 4. Seed initial production store/catalog configuration intentionally (without fake testing users or test orders) or create clean production categories, Davangere store (`Store` + `ServiceablePincode`), and approved catalog records via Django Admin / sanitized catalog import.
 
 ---

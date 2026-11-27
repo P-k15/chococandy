@@ -15,6 +15,7 @@ COPY requirements.txt /app/requirements.txt
 RUN pip install --upgrade pip && pip install -r /app/requirements.txt
 
 COPY --chown=appuser:appgroup . /app
+RUN chmod +x /app/entrypoint.sh
 
 # Collect static assets into /app/staticfiles using inline build-only placeholders
 # so zero build-time placeholders leak into runtime environment variables.
@@ -33,4 +34,4 @@ USER appuser
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "gunicorn config.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers ${WEB_CONCURRENCY:-2} --threads ${GUNICORN_THREADS:-2} --timeout 120 --access-logfile - --error-logfile -"]
+ENTRYPOINT ["/app/entrypoint.sh"]
