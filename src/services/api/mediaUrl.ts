@@ -1,3 +1,5 @@
+import { getFrontendEnv } from '@/config/env';
+
 /** Shared formatting, UUID-to-fallback-ID, and media path resolution helpers. */
 
 export function resolveMediaUrl(
@@ -24,7 +26,12 @@ export function resolveMediaUrl(
     return resolved;
   }
   if (raw.startsWith('/media/')) {
-    return `http://127.0.0.1:8000${raw}`;
+    try {
+      const apiOrigin = new URL(getFrontendEnv().apiBaseUrl).origin;
+      return `${apiOrigin}${raw}`;
+    } catch {
+      return `http://127.0.0.1:8000${raw}`;
+    }
   }
   return raw || null;
 }

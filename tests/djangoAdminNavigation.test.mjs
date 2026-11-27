@@ -93,6 +93,68 @@ describe('CHOCOCANDY Admin Panel — Django Admin Navigation & Security', () => 
     assert.equal(config.djangoAdminUrl, 'http://localhost:8000/custom-admin/');
   });
 
+  it('resolves production API URL and Django Admin URL targeting Render on chococandy.in without same-origin overwrite', () => {
+    env.window.location = new URL('https://chococandy.in/checkout');
+    envModule.resetFrontendEnvCache();
+
+    // With explicit production env var
+    const configWithEnv = envModule.resolveFrontendEnv({
+      VITE_API_BASE_URL: 'https://chococandy.onrender.com/api',
+    });
+    assert.equal(configWithEnv.apiBaseUrl, 'https://chococandy.onrender.com/api');
+    assert.equal(configWithEnv.djangoAdminUrl, 'https://chococandy.onrender.com/admin/');
+
+    // In browser runtime via getFrontendEnv()
+    const liveConfig = envModule.getFrontendEnv();
+    assert.notEqual(liveConfig.apiBaseUrl, 'https://chococandy.in/api', 'Must not overwrite with chococandy.in origin');
+    assert.notEqual(liveConfig.djangoAdminUrl, 'https://chococandy.in/admin/', 'Must not route Django Admin to Cloudflare Pages');
+    assert.equal(liveConfig.apiBaseUrl, 'http://127.0.0.1:8000/api', 'Preserves configured backend URL');
+  });
+
+  it('resolves production API URL and Django Admin URL targeting Render on www.chococandy.in without same-origin overwrite', () => {
+    env.window.location = new URL('https://www.chococandy.in/products');
+    envModule.resetFrontendEnvCache();
+
+    const config = envModule.resolveFrontendEnv({
+      VITE_API_BASE_URL: 'https://chococandy.onrender.com/api',
+    });
+    assert.equal(config.apiBaseUrl, 'https://chococandy.onrender.com/api');
+    assert.equal(config.djangoAdminUrl, 'https://chococandy.onrender.com/admin/');
+
+    const liveConfig = envModule.getFrontendEnv();
+    assert.notEqual(liveConfig.apiBaseUrl, 'https://www.chococandy.in/api');
+    assert.notEqual(liveConfig.djangoAdminUrl, 'https://www.chococandy.in/admin/');
+  });
+
+  it('preserves localhost development URLs and does not overwrite explicitly configured backend URLs', () => {
+    env.window.location = new URL('http://localhost:5173/');
+    envModule.resetFrontendEnvCache();
+
+    const localConfig = envModule.getFrontendEnv();
+    assert.equal(localConfig.apiBaseUrl, 'http://127.0.0.1:8000/api');
+    assert.equal(localConfig.djangoAdminUrl, 'http://127.0.0.1:8000/admin/');
+
+    // Explicit override test
+    const customConfig = envModule.resolveFrontendEnv({
+      VITE_API_BASE_URL: 'http://192.168.1.100:8000/api',
+      VITE_DJANGO_ADMIN_URL: 'http://192.168.1.100:8000/admin/',
+    });
+    assert.equal(customConfig.apiBaseUrl, 'http://192.168.1.100:8000/api');
+    assert.equal(customConfig.djangoAdminUrl, 'http://192.168.1.100:8000/admin/');
+  });
+
+  it('falls back to production Render backend URLs when running on production hosts without VITE_API_BASE_URL', () => {
+    env.window.location = new URL('https://chococandy.in/');
+    envModule.resetFrontendEnvCache();
+
+    const prodDefaultConfig = envModule.resolveFrontendEnv({});
+    assert.equal(prodDefaultConfig.apiBaseUrl, 'https://chococandy.onrender.com/api');
+    assert.equal(prodDefaultConfig.djangoAdminUrl, 'https://chococandy.onrender.com/admin/');
+
+    env.window.location = new URL('http://localhost:5173/');
+    envModule.resetFrontendEnvCache();
+  });
+
   // -------------------------------------------------------------------------
   // 2. Component Navigation & Security Verification
   // -------------------------------------------------------------------------

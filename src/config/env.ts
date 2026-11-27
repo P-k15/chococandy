@@ -1,6 +1,15 @@
 /** Validated runtime environment configuration for the CHOCOCANDY frontend. */
 
 export const DEFAULT_API_TIMEOUT_MS = 15_000;
+export const PRODUCTION_API_BASE_URL = 'https://chococandy.onrender.com/api';
+export const PRODUCTION_DJANGO_ADMIN_URL = 'https://chococandy.onrender.com/admin/';
+
+/** Known production frontend hostnames that must strictly communicate with the production backend. */
+export const PRODUCTION_FRONTEND_HOSTNAMES = new Set([
+  'chococandy.in',
+  'www.chococandy.in',
+  'chococandy.pages.dev',
+]);
 
 export interface FrontendEnvConfig {
   readonly apiBaseUrl: string;
@@ -80,7 +89,7 @@ function parseTimeoutMs(rawValue: unknown): number {
 /**
  * Resolve the Django Admin URL:
  * 1. If VITE_DJANGO_ADMIN_URL is provided, normalize and use it.
- * 2. Otherwise derive from apiBaseUrl origin (e.g. http://127.0.0.1:8000/api -> http://127.0.0.1:8000/admin/).
+ * 2. Otherwise derive from apiBaseUrl origin (e.g. https://chococandy.onrender.com/api -> https://chococandy.onrender.com/admin/).
  * 3. Fallback to sensible development default: http://127.0.0.1:8000/admin/
  */
 export function resolveDjangoAdminUrl(
@@ -130,14 +139,38 @@ function parseOptionalPublicKey(rawValue: unknown): string | null {
   return trimmed;
 }
 
+function isProductionRuntime(): boolean {
+  if (typeof import.meta !== 'undefined' && import.meta.env?.PROD) {
+    return true;
+  }
+  if (typeof process !== 'undefined' && process.env?.NODE_ENV === 'production') {
+    return true;
+  }
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const host = window.location.hostname.toLowerCase();
+    if (PRODUCTION_FRONTEND_HOSTNAMES.has(host) || host.endsWith('.pages.dev')) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * Parse and validate frontend environment variables without silent hardcoded backend URL fallbacks.
+ * Parse and validate frontend environment variables.
+ * - Respects VITE_API_BASE_URL when explicitly configured.
+ * - In production environments, falls back safely to PRODUCTION_API_BASE_URL if unset.
+ * - Respects VITE_DJANGO_ADMIN_URL or derives it from the backend API origin.
  */
 export function resolveFrontendEnv(rawEnv?: RawFrontendEnv): FrontendEnvConfig {
   const source: RawFrontendEnv =
     rawEnv ?? (typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : {});
 
-  const apiBaseUrl = normalizeApiBaseUrl(source.VITE_API_BASE_URL);
+  let rawApiBaseUrl = source.VITE_API_BASE_URL;
+  if ((rawApiBaseUrl === undefined || rawApiBaseUrl === null) && isProductionRuntime()) {
+    rawApiBaseUrl = PRODUCTION_API_BASE_URL;
+  }
+
+  const apiBaseUrl = normalizeApiBaseUrl(rawApiBaseUrl);
   const apiTimeoutMs = parseTimeoutMs(source.VITE_API_TIMEOUT_MS);
   const djangoAdminUrl = resolveDjangoAdminUrl(source.VITE_DJANGO_ADMIN_URL, apiBaseUrl);
   const razorpayKeyId = parseOptionalPublicKey(source.VITE_RAZORPAY_KEY_ID);
@@ -152,19 +185,40 @@ export function resolveFrontendEnv(rawEnv?: RawFrontendEnv): FrontendEnvConfig {
 
 let cachedEnv: FrontendEnvConfig | null = null;
 
-/** Return validated frontend environment configuration, validating once per runtime load. */
+/**
+ * Return validated frontend environment configuration, caching once per runtime load.
+ *
+ * NOTE: Production frontend hosts (chococandy.in, www.chococandy.in, chococandy.pages.dev)
+ * and all explicitly configured remote APIs are NEVER overwritten with window.location.origin.
+ * Only local development reverse-proxy tunnels (e.g. trycloudflare/ngrok) bridging a local
+ * dev server (127.0.0.1/localhost) dynamically adapt to same-origin.
+ */
 export function getFrontendEnv(): FrontendEnvConfig {
   if (cachedEnv === null) {
     cachedEnv = resolveFrontendEnv();
   }
 
-  // In a browser environment, if accessed via a public or remote hostname (e.g. trycloudflare, ngrok, LAN),
-  // adapt apiBaseUrl and djangoAdminUrl to same-origin so requests pass through the reverse proxy cleanly.
+  // Guard against accidental same-origin override on production hosts or explicitly configured remote backends
   if (typeof window !== 'undefined' && window.location?.origin) {
-    const isLocal =
-      window.location.hostname === 'localhost' ||
-      window.location.hostname === '127.0.0.1';
-    if (!isLocal) {
+    const host = (window.location.hostname || '').toLowerCase();
+    const isProductionHost = PRODUCTION_FRONTEND_HOSTNAMES.has(host) || host.endsWith('.pages.dev');
+
+    // If on a production domain, strictly ensure production backend URLs are used
+    if (isProductionHost) {
+      return cachedEnv;
+    }
+
+    // Only for local development reverse-proxy tunnels (e.g. trycloudflare, ngrok) accessing a local backend:
+    const isEphemeralDevTunnel =
+      host.endsWith('.trycloudflare.com') ||
+      host.endsWith('.ngrok-free.app') ||
+      host.endsWith('.ngrok.io') ||
+      host.endsWith('.loca.lt');
+    const isTargetingLocalDev =
+      cachedEnv.apiBaseUrl.includes('127.0.0.1') ||
+      cachedEnv.apiBaseUrl.includes('localhost');
+
+    if (isEphemeralDevTunnel && isTargetingLocalDev) {
       return {
         ...cachedEnv,
         apiBaseUrl: `${window.location.origin}/api`,
