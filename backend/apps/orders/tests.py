@@ -449,6 +449,75 @@ class CheckoutValidationApiTests(_CheckoutFixturesMixin, APITestCase):
             status.HTTP_400_BAD_REQUEST,
         )
 
+    def test_single_active_store_automatically_selected_when_store_id_omitted(self) -> None:
+        """When exactly one active fulfillment store exists, checkout validation auto-selects it."""
+        self.client.force_authenticate(user=self.customer)
+        cart = Cart.objects.create(user=self.customer, store=None)
+        CartItem.objects.create(cart=cart, product=self.product_untracked, quantity=1)
+
+        res = self.client.post(
+            '/api/checkout/validate/',
+            {'address_id': str(self.addr_serviceable.id)},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK)
+        self.assertTrue(res.data['valid'])
+        self.assertEqual(res.data['store']['id'], self.store.id)
+        self.assertEqual(res.data['store']['name'], self.store.name)
+
+    def test_no_active_store_returns_clear_validation_error(self) -> None:
+        """When zero active fulfillment stores exist, validation returns a clear actionable error."""
+        self.client.force_authenticate(user=self.customer)
+        cart = Cart.objects.create(user=self.customer, store=None)
+        CartItem.objects.create(cart=cart, product=self.product_untracked, quantity=1)
+
+        Store.objects.update(is_active=False)
+
+        res = self.client.post(
+            '/api/checkout/validate/',
+            {'address_id': str(self.addr_serviceable.id)},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        error_details = res.data.get('error', {}).get('details', {})
+        self.assertIn('store_id', error_details)
+        self.assertIn('No active fulfillment store is currently available', error_details['store_id'])
+
+    def test_inactive_store_rejected_cleanly(self) -> None:
+        """When an inactive store ID is explicitly provided, validation rejects it with a 400."""
+        self.client.force_authenticate(user=self.customer)
+        cart = Cart.objects.create(user=self.customer, store=None)
+        CartItem.objects.create(cart=cart, product=self.product_untracked, quantity=1)
+
+        res = self.client.post(
+            '/api/checkout/validate/',
+            {'address_id': str(self.addr_serviceable.id), 'store_id': self.inactive_store.id},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        error_details = res.data.get('error', {}).get('details', {})
+        self.assertIn('store_id', error_details)
+        self.assertIn('Selected store was not found or is inactive', error_details['store_id'])
+
+    def test_multiple_active_stores_no_arbitrary_selection(self) -> None:
+        """When multiple active stores exist and no cart scope or unique pincode match exists, arbitrary selection is blocked."""
+        self.client.force_authenticate(user=self.customer)
+        cart = Cart.objects.create(user=self.customer, store=None)
+        CartItem.objects.create(cart=cart, product=self.product_untracked, quantity=1)
+
+        Store.objects.create(id=4, name='Davangere Branch 2', slug='davangere-2', is_active=True)
+        ServiceablePincode.objects.all().delete()
+
+        res = self.client.post(
+            '/api/checkout/validate/',
+            {'address_id': str(self.addr_serviceable.id)},
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        error_details = res.data.get('error', {}).get('details', {})
+        self.assertIn('store_id', error_details)
+        self.assertIn('Please select an active fulfillment store', error_details['store_id'])
+
 
 class OrderApiTests(_CheckoutFixturesMixin, APITestCase):
     """Tests for Order creation, snapshots, idempotency, pagination, cancellation, and Admin RBAC."""
@@ -572,6 +641,28 @@ class OrderApiTests(_CheckoutFixturesMixin, APITestCase):
         self.assertEqual(hist.data['items'][0]['product_sku'], 'CHR-101')
         self.assertEqual(hist.data['items'][0]['unit_price'], '150.00')
         self.assertEqual(hist.data['items'][0]['total_price'], '300.00')
+
+    def test_order_creation_automatically_uses_single_active_store_when_store_id_omitted(self) -> None:
+        """When placing an order with store_id omitted, the single active store is automatically assigned."""
+        self.client.force_authenticate(user=self.customer)
+        cart = Cart.objects.create(user=self.customer, store=None)
+        CartItem.objects.create(cart=cart, product=self.product_tracked, quantity=1)
+
+        res = self.client.post(
+            '/api/orders/',
+            {
+                'address_id': str(self.addr_serviceable.id),
+                'payment_method': 'cod',
+            },
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        order_id = res.data['id']
+        order = Order.objects.get(id=order_id)
+        self.assertEqual(order.store, self.store)
+        self.assertEqual(order.store_name_snapshot, self.store.name)
+        self.assertEqual(res.data['store']['id'], self.store.id)
+        self.assertEqual(res.data['store']['name'], self.store.name)
 
     def test_order_history_pagination_filtering_cancellation_and_admin_supervision(self) -> None:
         self.client.force_authenticate(user=self.customer)

@@ -105,25 +105,38 @@ def _resolve_checkout_store_and_cart(
         if store is None:
             raise ValidationError({'store_id': 'Selected store was not found or is inactive.'})
     else:
-        scoped_cart = (
-            Cart.objects.select_related('store')
-            .filter(user=user, store__isnull=False, store__is_active=True, items__isnull=False)
-            .distinct()
-            .first()
-        )
-        if scoped_cart is not None and scoped_cart.store is not None:
-            store = scoped_cart.store
+        active_stores_qs = Store.objects.filter(is_active=True).order_by('id')
+        active_count = active_stores_qs.count()
+
+        if active_count == 0:
+            raise ValidationError(
+                {'store_id': 'No active fulfillment store is currently available. Please contact store administration.'}
+            )
+
+        if active_count == 1:
+            # Single active fulfillment store: automatically selected (CHOCOCANDY operates from one physical shop in Davangere, Karnataka).
+            store = active_stores_qs.first()
         else:
-            pin_match = (
-                ServiceablePincode.objects.select_related('store')
-                .filter(pincode=shipping_address.pincode, is_active=True, store__is_active=True)
-                .order_by('store_id')
+            # Multiple active stores: no arbitrary selection without cart scope or unambiguous pincode match.
+            scoped_cart = (
+                Cart.objects.select_related('store')
+                .filter(user=user, store__isnull=False, store__is_active=True, items__isnull=False)
+                .distinct()
                 .first()
             )
-            if pin_match is not None:
-                store = pin_match.store
+            if scoped_cart is not None and scoped_cart.store is not None:
+                store = scoped_cart.store
             else:
-                raise ValidationError({'store_id': 'Please select an active fulfillment store.'})
+                matching_pins = list(
+                    ServiceablePincode.objects.select_related('store')
+                    .filter(pincode=shipping_address.pincode, is_active=True, store__is_active=True)
+                    .order_by('store_id')
+                )
+                unique_matched_stores = {p.store_id: p.store for p in matching_pins}
+                if len(unique_matched_stores) == 1:
+                    store = next(iter(unique_matched_stores.values()))
+                else:
+                    raise ValidationError({'store_id': 'Please select an active fulfillment store.'})
 
     if ServiceablePincode.objects.filter(store=store).exists():
         serviceable = ServiceablePincode.objects.filter(

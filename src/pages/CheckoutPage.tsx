@@ -7,6 +7,7 @@ import { CURRENCY_SYMBOL } from '@/data';
 import {
   addressesApi,
   checkoutOrdersApi,
+  extractApiErrorDetails,
   generateIdempotencyKey,
   isApiError,
 } from '@/services/api';
@@ -129,11 +130,18 @@ export function CheckoutPage() {
           store_id: storeId,
         });
         setValidationResult(res);
+        if (storeId === null && res.store?.id) {
+          setChosenStoreId(res.store.id);
+        }
       } catch (err) {
         setValidationResult(null);
-        setValidationError(
-          isApiError(err) ? err.message : 'Unable to validate checkout details.',
-        );
+        const details = extractApiErrorDetails(err);
+        const errorMsg =
+          details.fieldErrors.store_id ||
+          details.fieldErrors.address_id ||
+          details.fieldErrors.cart ||
+          details.message;
+        setValidationError(errorMsg);
       } finally {
         setIsValidating(false);
       }
@@ -308,9 +316,15 @@ export function CheckoutPage() {
 
       await launchRazorpayForOrder(order);
     } catch (err) {
+      const details = extractApiErrorDetails(err);
+      const errorMsg =
+        details.fieldErrors.store_id ||
+        details.fieldErrors.address_id ||
+        details.fieldErrors.cart ||
+        details.message;
       setToast({
         kind: 'danger',
-        message: isApiError(err) ? err.message : 'Unable to place your order right now.',
+        message: errorMsg,
       });
     } finally {
       paymentLockRef.current = false;
