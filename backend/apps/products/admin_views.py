@@ -11,7 +11,8 @@ from typing import Any
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.core.files.storage import default_storage
+from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage, default_storage
 from django.core.paginator import EmptyPage, Paginator
 from django.db import IntegrityError, models, transaction
 from django.http import HttpResponse
@@ -999,9 +1000,10 @@ class AdminBulkImageUploadView(APIView):
         if not files:
             return Response({'error': {'message': 'No image files were provided.'}}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Target directory: public/assets/images/products
-        upload_dir = (Path(settings.MEDIA_ROOT) / 'images' / 'products').resolve()
-        upload_dir.mkdir(parents=True, exist_ok=True)
+        use_local_fs = isinstance(default_storage, FileSystemStorage)
+        upload_dir = (Path(settings.MEDIA_ROOT) / 'images' / 'products').resolve() if use_local_fs else None
+        if upload_dir is not None:
+            upload_dir.mkdir(parents=True, exist_ok=True)
 
         matched: list[dict[str, Any]] = []
         unmatched: list[dict[str, Any]] = []
@@ -1033,21 +1035,29 @@ class AdminBulkImageUploadView(APIView):
                 product = Product.objects.filter(sku__iexact=prefix).first() or Product.objects.filter(slug__iexact=prefix).first()
 
             if product:
-                # Generate server-controlled safe filename inside upload_dir
+                # Generate server-controlled safe filename inside configured storage
                 safe_slug = slugify(product.slug)[:120] or 'product'
                 clean_filename = f'{safe_slug}_{uuid.uuid4().hex[:8]}{ext}'
-                dest_path = (upload_dir / clean_filename).resolve()
-                if not dest_path.is_relative_to(upload_dir):
-                    rejected.append({
-                        'file': safe_name,
-                        'reason': 'Unsafe destination path rejected.',
-                    })
-                    continue
 
-                with open(dest_path, 'wb') as destination:
-                    destination.write(raw_bytes)
+                if use_local_fs and upload_dir is not None:
+                    dest_path = (upload_dir / clean_filename).resolve()
+                    if not dest_path.is_relative_to(upload_dir):
+                        rejected.append({
+                            'file': safe_name,
+                            'reason': 'Unsafe destination path rejected.',
+                        })
+                        continue
 
-                served_url = f"/assets/images/products/{clean_filename}"
+                    with open(dest_path, 'wb') as destination:
+                        destination.write(raw_bytes)
+
+                    served_url = f"/assets/images/products/{clean_filename}"
+                else:
+                    saved_name = default_storage.save(
+                        f'products/{clean_filename}',
+                        ContentFile(raw_bytes),
+                    )
+                    served_url = default_storage.url(saved_name)
 
                 # Determine if primary
                 is_primary = not product.images.filter(is_primary=True).exists()

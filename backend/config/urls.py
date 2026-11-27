@@ -62,16 +62,10 @@ urlpatterns = [
     re_path(r'^api/.+/$', ApiNotFoundView.as_view(), name='api-not-found'),
 ]
 
-from django.contrib.staticfiles.views import serve as static_serve
-
 if settings.DEBUG:
     from django.contrib.staticfiles.urls import staticfiles_urlpatterns
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
     urlpatterns += staticfiles_urlpatterns()
-else:
-    urlpatterns += [
-        re_path(r'^static/(?P<path>.*)$', static_serve, {'insecure': True}),
-    ]
 
 handler404 = 'config.exceptions.api_not_found_view'
 handler500 = 'config.exceptions.api_server_error_view'

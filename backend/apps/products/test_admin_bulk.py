@@ -437,4 +437,33 @@ class AdminProductBulkTests(TestCase):
         self.assertEqual(data['id'], cust_id)
         self.assertIn('orders', data)
 
+    def test_bulk_image_upload_uses_remote_default_storage_when_configured(self) -> None:
+        from unittest.mock import MagicMock, patch
+
+        self.client.force_authenticate(user=self.staff_user)
+        remote_storage = MagicMock()
+        remote_storage.save.return_value = 'products/dark-hazelnut-truffles_abcd1234.png'
+        remote_storage.url.return_value = 'https://media.chococandy.example/products/dark-hazelnut-truffles_abcd1234.png'
+
+        valid_png = SimpleUploadedFile(
+            'TRUF-001.png',
+            self._make_valid_image_bytes('PNG'),
+            content_type='image/png',
+        )
+        with patch('apps.products.admin_views.default_storage', remote_storage):
+            resp = self.client.post('/api/admin/products/bulk-images/', {'images': [valid_png]}, format='multipart')
+
+        self.assertEqual(resp.status_code, status.HTTP_200_OK)
+        data = resp.json()
+        self.assertEqual(data['matched_count'], 1)
+        self.assertEqual(
+            data['matched'][0]['image_url'],
+            'https://media.chococandy.example/products/dark-hazelnut-truffles_abcd1234.png',
+        )
+        remote_storage.save.assert_called_once()
+        saved_key = remote_storage.save.call_args[0][0]
+        self.assertTrue(saved_key.startswith('products/dark-hazelnut-truffles_'))
+        self.assertTrue(saved_key.endswith('.png'))
+        self.assertNotIn('/assets/', data['matched'][0]['image_url'])
+
 

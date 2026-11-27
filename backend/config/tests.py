@@ -149,7 +149,17 @@ class ProductionSettingsSecurityTests(SimpleTestCase):
             "'proxy_header': list(settings.SECURE_PROXY_SSL_HEADER) if settings.SECURE_PROXY_SSL_HEADER else None, "
             "'hsts': settings.SECURE_HSTS_SECONDS, "
             "'allowed_hosts': settings.ALLOWED_HOSTS, "
-            "'csrf_origins': settings.CSRF_TRUSTED_ORIGINS"
+            "'csrf_origins': settings.CSRF_TRUSTED_ORIGINS, "
+            "'middleware': settings.MIDDLEWARE, "
+            "'storages': settings.STORAGES, "
+            "'db_engine': settings.DATABASES['default']['ENGINE'], "
+            "'db_name': settings.DATABASES['default']['NAME'], "
+            "'db_host': settings.DATABASES['default']['HOST'], "
+            "'db_port': str(settings.DATABASES['default']['PORT']), "
+            "'db_sslmode': settings.DATABASES['default'].get('OPTIONS', {}).get('sslmode'), "
+            "'db_health_checks': settings.DATABASES['default'].get('CONN_HEALTH_CHECKS'), "
+            "'media_url': settings.MEDIA_URL, "
+            "'razorpay_mode': settings.RAZORPAY_MODE"
             "}))"
         )
         proc = subprocess.run(
@@ -217,6 +227,88 @@ class ProductionSettingsSecurityTests(SimpleTestCase):
             'ALLOWED_HOSTS': 'api.chococandy.example',
             'CORS_ALLOWED_ORIGINS': 'https://chococandy.example',
             'FRONTEND_URL': 'https://chococandy.example',
+        })
+        self.assertNotEqual(code, 0)
+        self.assertIn('ImproperlyConfigured', stdout + stderr)
+
+    def test_prod_supports_managed_database_url_ssl_whitenoise_and_render_csrf(self) -> None:
+        code, stdout, stderr = self._run_prod_import(
+            {
+                'SECRET_KEY': 'a-secure-random-production-key-of-fifty-plus-chars-1234567890',
+                'DATABASE_URL': 'postgresql://render_user:ManagedPgStrong!99@pg.render.internal:6543/chococandy_prod?sslmode=verify-full',
+                'ALLOWED_HOSTS': 'chococandy-api.onrender.com',
+                'RENDER_EXTERNAL_HOSTNAME': 'chococandy-api.onrender.com',
+                'CORS_ALLOWED_ORIGINS': 'https://chococandy.pages.dev',
+                'FRONTEND_URL': 'https://chococandy.pages.dev',
+            },
+            remove_keys=('DATABASE_NAME', 'DATABASE_USER', 'DATABASE_PASSWORD', 'DATABASE_HOST', 'DATABASE_PORT', 'DATABASE_SSLMODE'),
+        )
+        self.assertEqual(code, 0, f'Unexpected failure: {stderr}')
+        import json
+        payload = json.loads(stdout.strip().splitlines()[-1])
+        self.assertEqual(payload['db_engine'], 'django.db.backends.postgresql')
+        self.assertEqual(payload['db_name'], 'chococandy_prod')
+        self.assertEqual(payload['db_host'], 'pg.render.internal')
+        self.assertEqual(payload['db_port'], '6543')
+        self.assertEqual(payload['db_sslmode'], 'verify-full')
+        self.assertTrue(payload['db_health_checks'])
+        self.assertEqual(payload['razorpay_mode'], 'test')
+        self.assertIn('whitenoise.middleware.WhiteNoiseMiddleware', payload['middleware'])
+        self.assertEqual(
+            payload['storages']['staticfiles']['BACKEND'],
+            'whitenoise.storage.CompressedStaticFilesStorage',
+        )
+        self.assertEqual(
+            payload['storages']['default']['BACKEND'],
+            'django.core.files.storage.FileSystemStorage',
+        )
+        self.assertIn('https://chococandy.pages.dev', payload['csrf_origins'])
+        self.assertIn('https://chococandy-api.onrender.com', payload['csrf_origins'])
+
+    def test_prod_rejects_non_postgresql_database_url(self) -> None:
+        code, stdout, stderr = self._run_prod_import({
+            'SECRET_KEY': 'a-secure-random-production-key-of-fifty-plus-chars-1234567890',
+            'DATABASE_URL': 'sqlite:///tmp/local.sqlite3',
+            'ALLOWED_HOSTS': 'chococandy-api.onrender.com',
+            'CORS_ALLOWED_ORIGINS': 'https://chococandy.pages.dev',
+            'FRONTEND_URL': 'https://chococandy.pages.dev',
+        })
+        self.assertNotEqual(code, 0)
+        self.assertIn('ImproperlyConfigured', stdout + stderr)
+
+    def test_prod_configures_cloudflare_r2_storage_when_credentials_present(self) -> None:
+        code, stdout, stderr = self._run_prod_import({
+            'SECRET_KEY': 'a-secure-random-production-key-of-fifty-plus-chars-1234567890',
+            'DATABASE_URL': 'postgresql://render_user:ManagedPgStrong!99@pg.render.internal:5432/chococandy_prod',
+            'ALLOWED_HOSTS': 'chococandy-api.onrender.com',
+            'CORS_ALLOWED_ORIGINS': 'https://chococandy.pages.dev',
+            'FRONTEND_URL': 'https://chococandy.pages.dev',
+            'R2_BUCKET_NAME': 'chococandy-media-prod',
+            'R2_ACCESS_KEY_ID': 'synthetic-r2-access-key',
+            'R2_SECRET_ACCESS_KEY': 'synthetic-r2-secret-key',
+            'R2_ENDPOINT_URL': 'https://acct123.r2.cloudflarestorage.com',
+            'R2_PUBLIC_DOMAIN': 'https://media.chococandy.example/',
+        })
+        self.assertEqual(code, 0, f'Unexpected failure: {stderr}')
+        import json
+        payload = json.loads(stdout.strip().splitlines()[-1])
+        self.assertEqual(payload['storages']['default']['BACKEND'], 'storages.backends.s3.S3Storage')
+        opts = payload['storages']['default']['OPTIONS']
+        self.assertEqual(opts['bucket_name'], 'chococandy-media-prod')
+        self.assertEqual(opts['endpoint_url'], 'https://acct123.r2.cloudflarestorage.com')
+        self.assertEqual(opts['custom_domain'], 'media.chococandy.example')
+        self.assertEqual(opts['region_name'], 'auto')
+        self.assertFalse(opts['querystring_auth'])
+        self.assertEqual(payload['media_url'], 'https://media.chococandy.example/')
+
+    def test_prod_rejects_partial_r2_configuration(self) -> None:
+        code, stdout, stderr = self._run_prod_import({
+            'SECRET_KEY': 'a-secure-random-production-key-of-fifty-plus-chars-1234567890',
+            'DATABASE_URL': 'postgresql://render_user:ManagedPgStrong!99@pg.render.internal:5432/chococandy_prod',
+            'ALLOWED_HOSTS': 'chococandy-api.onrender.com',
+            'CORS_ALLOWED_ORIGINS': 'https://chococandy.pages.dev',
+            'FRONTEND_URL': 'https://chococandy.pages.dev',
+            'R2_BUCKET_NAME': 'chococandy-media-prod',
         })
         self.assertNotEqual(code, 0)
         self.assertIn('ImproperlyConfigured', stdout + stderr)
