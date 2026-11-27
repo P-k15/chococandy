@@ -1,0 +1,141 @@
+/* CHOCOCANDY Pastel Base Design System
+ * Warm ivory background, pastel lavender primary, deep cocoa typography.
+ */
+
+:root {
+  /* Primary Pastel Lavender */
+  --primary: #7A66C7;
+  --primary-dark: #6350B3;
+  --primary-light: #EFEBFB;
+
+  /* Secondary Deep Cocoa */
+  --secondary: #3E2D27;
+  --secondary-light: #59443C;
+
+  /* Accent Colors */
+  --success: #2F856A;
+  --danger: #D86A8D;
+  --warning: #B88A1A;
+  --info: #7A66C7;
+
+  /* Neutral Warm Cocoa Shades */
+  --gray-50: #FFF9F2;
+  --gray-100: #FAF4EB;
+  --gray-200: #EFE6DC;
+  --gray-300: #DDD2C7;
+  --gray-400: #B5A89E;
+  --gray-500: #857A75;
+  --gray-600: #6B5E57;
+  --gray-700: #59443C;
+  --gray-800: #3E2D27;
+  --gray-900: #291C17;
+
+  /* Typography */
+  --font-family-base: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-family-kannada: 'Noto Sans Kannada', 'Nirmala UI', 'Tunga', 'Kannada Sangam MN', 'Kannada MN', sans-serif;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.25rem;
+  --font-size-2xl: 1.5rem;
+  --font-size-3xl: 1.875rem;
+
+  /* Spacing */
+  --spacing-1: 0.25rem;
+  --spacing-2: 0.5rem;
+  --spacing-3: 0.75rem;
+  --spacing-4: 1rem;
+  --spacing-5: 1.25rem;
+  --spacing-6: 1.5rem;
+  --spacing-8: 2rem;
+  --spacing-10: 2.5rem;
+  --spacing-12: 3rem;
+
+  /* Border Radius */
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.25rem;
+  --radius-full: 9999px;
+
+  /* Shadows */
+  --shadow-sm: 0 2px 8px rgba(89, 68, 60, 0.04);
+  --shadow-md: 0 4px 16px rgba(89, 68, 60, 0.07);
+  --shadow-lg: 0 8px 24px rgba(89, 68, 60, 0.10);
+  --shadow-xl: 0 16px 36px rgba(89, 68, 60, 0.12);
+
+  /* Transitions */
+  --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-base: 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  --transition-slow: 320ms cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Base Styles */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: var(--font-family-base);
+  font-size: var(--font-size-base);
+  line-height: 1.6;
+  color: var(--gray-800);
+  background-color: var(--gray-50);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+img,
+video {
+  max-width: 100%;
+  height: auto;
+}
+
+/* Headings */
+h1, h2, h3, h4, h5, h6 {
+  color: var(--gray-800);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* Focus States */
+*:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+@media (max-width: 767.98px) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+
+  h4 {
+    font-size: 1.15rem;
+  }
+
+  h5 {
+    font-size: 1rem;
+  }
+
+  .sticky-top {
+    position: static !important;
+  }
+}
+
+/* Print Styles */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}

@@ -1,0 +1,222 @@
+"""Foundation tests for Phase 6 API endpoints, CORS, error formatting, and settings."""
+from django.conf import settings
+from django.test import SimpleTestCase, TestCase, override_settings
+from rest_framework.test import APIClient
+
+
+class FoundationApiTests(SimpleTestCase):
+    """Verify non-database foundation endpoints and middleware configuration."""
+
+    def setUp(self) -> None:
+        self.client = APIClient()
+
+    def test_health_endpoint(self) -> None:
+        response = self.client.get('/api/health/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response.json(),
+            {
+                'status': 'ok',
+                'application': 'CHOCOCANDY API',
+            },
+        )
+
+    def test_api_root_endpoint(self) -> None:
+        response = self.client.get('/api/')
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload['application'], 'CHOCOCANDY API')
+        self.assertEqual(payload['status'], 'ok')
+        self.assertIn('endpoints', payload)
+        self.assertEqual(payload['endpoints']['health'], '/api/health/')
+
+    def test_unknown_api_route_returns_standard_json_404(self) -> None:
+        response = self.client.get('/api/nonexistent/')
+        self.assertEqual(response.status_code, 404)
+        payload = response.json()
+        self.assertFalse(payload['success'])
+        self.assertEqual(payload['error']['code'], 'not_found')
+        self.assertEqual(payload['error']['status_code'], 404)
+
+    def test_method_not_allowed_returns_standard_json_405(self) -> None:
+        response = self.client.post('/api/health/', {})
+        self.assertEqual(response.status_code, 405)
+        payload = response.json()
+        self.assertFalse(payload['success'])
+        self.assertEqual(payload['error']['status_code'], 405)
+
+    def test_cors_allows_vite_dev_origin_on_get_and_preflight(self) -> None:
+        vite_origin = 'http://localhost:5173'
+        get_resp = self.client.get('/api/health/', HTTP_ORIGIN=vite_origin)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertEqual(get_resp['Access-Control-Allow-Origin'], vite_origin)
+
+        options_resp = self.client.options(
+            '/api/health/',
+            HTTP_ORIGIN=vite_origin,
+            HTTP_ACCESS_CONTROL_REQUEST_METHOD='GET',
+        )
+        self.assertIn(options_resp.status_code, (200, 204))
+        self.assertEqual(options_resp['Access-Control-Allow-Origin'], vite_origin)
+
+    def test_database_engine_strictly_configured_for_postgresql(self) -> None:
+        self.assertEqual(
+            settings.DATABASES['default']['ENGINE'],
+            'django.db.backends.postgresql',
+        )
+
+
+class DjangoAdminTests(TestCase):
+    """Verify Django Admin registration, URLs, static assets, and auth policies."""
+
+    def test_unauthenticated_admin_redirects_to_login(self) -> None:
+        response = self.client.get('/admin/')
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/admin/login/', response.url)
+
+    def test_admin_login_page_renders_with_branding(self) -> None:
+        response = self.client.get('/admin/login/')
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn('CHOCOCANDY', html)
+        self.assertIn('/static/admin/css/base.css', html)
+
+    @override_settings(DEBUG=True)
+    def test_admin_static_assets_served_in_debug_mode(self) -> None:
+        response = self.client.get('/static/admin/css/base.css')
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.get('Content-Type', '').startswith('text/css'))
+
+    def test_invalid_admin_credentials_rejected(self) -> None:
+        response = self.client.post('/admin/login/', {'username': 'invalid_user', 'password': 'wrong_password'})
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertTrue(
+            'Please enter the correct' in html or 'csrf' in html.lower(),
+            'Login form rejects invalid credentials cleanly',
+        )
+
+    def test_non_staff_user_cannot_access_admin(self) -> None:
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        user = User.objects.create_user(username='customer_user', password='Password123!', email='cust@test.local')
+        self.client.force_login(user)
+        response = self.client.get('/admin/')
+        # Django admin redirects non-staff users back to login
+        self.assertIn(response.status_code, (302, 403))
+        if response.status_code == 302:
+            self.assertIn('/admin/login/', response.url)
+
+    def test_superuser_can_access_admin_dashboard_with_branding(self) -> None:
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        superuser = User.objects.create_superuser(username='super_admin', password='Password123!', email='admin@test.local')
+        self.client.force_login(superuser)
+        response = self.client.get('/admin/')
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn('CHOCOCANDY Administration', html)
+        self.assertIn('CHOCOCANDY Admin Portal', html)
+        self.assertIn('Products', html)
+        self.assertIn('Categories', html)
+        self.assertIn('Orders', html)
+
+
+class ProductionSettingsSecurityTests(SimpleTestCase):
+    """Verify production settings block secret fallbacks, enforce DEBUG=False, and resist .env bleed."""
+
+    def _run_prod_import(self, env_overrides: dict[str, str], *, remove_keys: tuple[str, ...] = ()) -> tuple[int, str, str]:
+        import os
+        import subprocess
+        import sys
+        from pathlib import Path
+
+        backend_dir = Path(__file__).resolve().parent.parent
+        env = os.environ.copy()
+        for key in remove_keys:
+            env.pop(key, None)
+        env.update(env_overrides)
+        env['DJANGO_SETTINGS_MODULE'] = 'config.settings.prod'
+
+        script = (
+            "import json, django; "
+            "from django.conf import settings; "
+            "print(json.dumps({"
+            "'debug': settings.DEBUG, "
+            "'session_secure': settings.SESSION_COOKIE_SECURE, "
+            "'csrf_secure': settings.CSRF_COOKIE_SECURE, "
+            "'ssl_redirect': settings.SECURE_SSL_REDIRECT, "
+            "'proxy_header': list(settings.SECURE_PROXY_SSL_HEADER) if settings.SECURE_PROXY_SSL_HEADER else None, "
+            "'hsts': settings.SECURE_HSTS_SECONDS, "
+            "'allowed_hosts': settings.ALLOWED_HOSTS, "
+            "'csrf_origins': settings.CSRF_TRUSTED_ORIGINS"
+            "}))"
+        )
+        proc = subprocess.run(
+            [sys.executable, '-c', script],
+            cwd=str(backend_dir),
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        return proc.returncode, proc.stdout, proc.stderr
+
+    def test_prod_enforces_debug_false_and_security_headers_even_with_env_debug_true(self) -> None:
+        code, stdout, stderr = self._run_prod_import({
+            'DEBUG': 'True',
+            'SECRET_KEY': 'a-secure-random-production-key-of-fifty-plus-chars-1234567890',
+            'DATABASE_NAME': 'prod_db',
+            'DATABASE_USER': 'prod_user',
+            'DATABASE_PASSWORD': 'ProdOnlyStrongValue!8472',
+            'DATABASE_HOST': 'db.internal',
+            'ALLOWED_HOSTS': 'api.chococandy.example',
+            'CORS_ALLOWED_ORIGINS': 'https://chococandy.example',
+            'CSRF_TRUSTED_ORIGINS': 'https://api.chococandy.example',
+            'FRONTEND_URL': 'https://chococandy.example',
+        })
+        self.assertEqual(code, 0, f'Unexpected failure: {stderr}')
+        import json
+        payload = json.loads(stdout.strip().splitlines()[-1])
+        self.assertFalse(payload['debug'])
+        self.assertTrue(payload['session_secure'])
+        self.assertTrue(payload['csrf_secure'])
+        self.assertTrue(payload['ssl_redirect'])
+        self.assertEqual(payload['proxy_header'], ['HTTP_X_FORWARDED_PROTO', 'https'])
+        self.assertEqual(payload['hsts'], 31536000)
+        self.assertEqual(payload['allowed_hosts'], ['api.chococandy.example'])
+        self.assertIn('https://api.chococandy.example', payload['csrf_origins'])
+        self.assertIn('https://chococandy.example', payload['csrf_origins'])
+
+    def test_prod_fails_clearly_when_secret_key_missing_without_leaking_values(self) -> None:
+        sentinel_db_pw = 'SuperSensitiveSentinel991!'
+        code, stdout, stderr = self._run_prod_import(
+            {
+                'DATABASE_NAME': 'prod_db',
+                'DATABASE_USER': 'prod_user',
+                'DATABASE_PASSWORD': sentinel_db_pw,
+                'DATABASE_HOST': 'db.internal',
+                'ALLOWED_HOSTS': 'api.chococandy.example',
+                'CORS_ALLOWED_ORIGINS': 'https://chococandy.example',
+                'FRONTEND_URL': 'https://chococandy.example',
+            },
+            remove_keys=('SECRET_KEY',),
+        )
+        self.assertNotEqual(code, 0)
+        combined = stdout + stderr
+        self.assertIn('ImproperlyConfigured', combined)
+        self.assertNotIn(sentinel_db_pw, combined)
+
+    def test_prod_fails_on_placeholder_database_password(self) -> None:
+        code, stdout, stderr = self._run_prod_import({
+            'SECRET_KEY': 'a-secure-random-production-key-of-fifty-plus-chars-1234567890',
+            'DATABASE_NAME': 'prod_db',
+            'DATABASE_USER': 'prod_user',
+            'DATABASE_PASSWORD': 'YOUR_STRONG_PASSWORD',
+            'DATABASE_HOST': 'db.internal',
+            'ALLOWED_HOSTS': 'api.chococandy.example',
+            'CORS_ALLOWED_ORIGINS': 'https://chococandy.example',
+            'FRONTEND_URL': 'https://chococandy.example',
+        })
+        self.assertNotEqual(code, 0)
+        self.assertIn('ImproperlyConfigured', stdout + stderr)

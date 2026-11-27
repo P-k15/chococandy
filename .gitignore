@@ -1,0 +1,76 @@
+# ==============================================================================
+# Environment variables & secrets (commit safe templates in *.env.example only)
+# ==============================================================================
+.env
+.env.*
+!.env.example
+
+# ==============================================================================
+# Node / React / Vite build artifacts & caches
+# ==============================================================================
+node_modules/
+dist/
+dist-ssr/
+*.tsbuildinfo
+*.local
+
+# ==============================================================================
+# Python virtual environments, bytecode & Django static build artifacts
+# ==============================================================================
+.venv/
+venv/
+env/
+ENV/
+.Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+build/
+staticfiles/
+backend/staticfiles/
+
+# ==============================================================================
+# Local database dumps & SQLite files (production uses managed PostgreSQL)
+# ==============================================================================
+*.sql
+*.sql.gz
+*.dump
+*.bak
+*.sqlite
+*.sqlite3
+*.db
+*.rdb
+
+# ==============================================================================
+# Testing outputs, logs & temporary files
+# ==============================================================================
+.pytest_cache/
+.coverage
+htmlcov/
+*.log
+logs/
+tmp/
+temp/
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Temporary local verification screenshots, evidence captures & JSON dumps
+scripts/screenshots/
+scripts/*.json
+phase5/evidence/
+docs/audit_report.html
+docs/test.pdf
+
+# ==============================================================================
+# Local IDE & operating-system files
+# ==============================================================================
+.vscode/
+.idea/
+*.sublime-*
+.DS_Store
+Thumbs.db
+desktop.ini

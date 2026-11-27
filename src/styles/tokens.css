@@ -1,0 +1,131 @@
+/* CHOCOCANDY Festive Luxury Design System Tokens
+ * Highly glossy, vibrant, shiny, premium celebratory aesthetic.
+ * Royal glossy purple, bright reflective metallic gold, pearlescent accents,
+ * specular highlights, and 3D festive depth.
+ */
+
+:root {
+  /* Royal Glossy Purple Palette */
+  --brand-purple-deep: #1A032F;
+  --brand-purple-dark: #2A084E;
+  --brand-purple: #3E0E6D;
+  --brand-purple-vibrant: #6B1BB5;
+  --brand-purple-glow: #9D4EDD;
+  --brand-purple-highlight: #C77DFF;
+  --brand-purple-light: #F4EBFC;
+  --brand-purple-border: #8E39DB;
+  --brand-purple-subtle: #FAF4FE;
+
+  /* Metallic Gold Palette (Realistic Polished Metal) */
+  --gold-specular: #FFF8D6;
+  --gold-bright: #FFD700;
+  --gold-metallic: #E5A93C;
+  --gold-deep: #B37D14;
+  --gold-dark: #7A5308;
+  --gold-shadow: #4A3205;
+  --gold-light: #FFF9E6;
+  --gold-border: #F3C96A;
+
+  /* Pearlescent & Celebration Accents */
+  --pearl-pink: #FF6584;
+  --pearl-pink-dark: #E04867;
+  --pearl-pink-light: #FFF0F4;
+  --pearl-cyan: #00D2D3;
+  --pearl-cyan-dark: #01A3A4;
+  --pearl-cyan-light: #E8FFFF;
+  --pearl-lavender: #EADCF8;
+  --pearl-mint: #10AC84;
+
+  /* Surfaces & Backgrounds */
+  --bg-primary: #FAF5EE;
+  --surface-page: #FAF5EE;
+  --surface-white: #FFFFFF;
+  --surface-card: #FFFFFF;
+  --surface-warm: #FFFDF9;
+  --surface-cream: #FDF9F2;
+  --surface-ivory: #FFFDF8;
+  --surface-purple-dark: #1A032F;
+
+  /* Typography */
+  --text-cocoa: #2A084E;
+  --text-cocoa-body: #4A3B4E;
+  --text-muted: #7E7085;
+  --text-muted-slate: #8F8296;
+  --text-light: #FAF5EE;
+  --border-subtle: #EFE4D6;
+  --border-card: #F0E2D0;
+  --border-gold: #E5A93C;
+
+  /* Compatibility Aliases */
+  --primary: #3E0E6D;
+  --primary-dark: #2A084E;
+  --primary-light: #F4EBFC;
+  --secondary: #E5A93C;
+  --secondary-light: #FFF8D6;
+  --brand-lavender: #6B1BB5;
+  --brand-lavender-dark: #3E0E6D;
+  --brand-lavender-light: #F4EBFC;
+  --brand-lavender-border: #C77DFF;
+  --brand-blush: #FF6584;
+  --brand-blush-light: #FFF0F4;
+  --brand-blush-border: #FFD1DC;
+  --brand-gold: #E5A93C;
+  --brand-gold-cta: #FFC700;
+  --brand-gold-cta-hover: #FFA800;
+
+  /* Typography */
+  --font-family-display: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-family-kannada: 'Noto Sans Kannada', 'Nirmala UI', 'Tunga', 'Kannada Sangam MN', 'Kannada MN', sans-serif;
+  --font-family-base: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+
+  /* Glossy & Metallic Gradients */
+  --gradient-navbar: linear-gradient(180deg, #2D084F 0%, #1A0433 100%);
+  --gradient-metallic-gold: linear-gradient(135deg, #FFFCE6 0%, #FFF085 18%, #FFFFFF 32%, #FFD700 50%, #FFF8CC 68%, #FFBF00 82%, #FFF9E0 100%);
+  --gradient-gold-metallic: linear-gradient(135deg, #FFFCE6 0%, #FFF085 18%, #FFFFFF 32%, #FFD700 50%, #FFF8CC 68%, #FFBF00 82%, #FFF9E0 100%);
+  --gradient-gold-pill: linear-gradient(180deg, #FFE873 0%, #FFC700 50%, #FFA800 100%);
+  --gradient-gold-pill-hover: linear-gradient(180deg, #FFF099 0%, #FFD526 50%, #FFB800 100%);
+  --gradient-gold-border: linear-gradient(90deg, #D4AF37 0%, #FFF3A8 30%, #E5A93C 70%, #C59A27 100%);
+  --gradient-glossy-purple: linear-gradient(180deg, #5A1699 0%, #3E0E6D 50%, #250645 100%);
+  --gradient-glossy-purple-hover: linear-gradient(180deg, #6E1EB8 0%, #4D1286 50%, #300958 100%);
+  --gradient-purple-banner: linear-gradient(135deg, #2D0854 0%, #4D1286 50%, #20053D 100%);
+  --gradient-announcement: linear-gradient(90deg, #2A084E 0%, #5A1699 50%, #2A084E 100%);
+  --gradient-brand: linear-gradient(135deg, #6B1BB5 0%, #FF6584 100%);
+  --gradient-pearl-pink: linear-gradient(180deg, #FF7B98 0%, #FF4D73 100%);
+
+  /* Rich Metallic & Glow Shadows */
+  --shadow-sm: 0 2px 8px rgba(42, 8, 78, 0.05);
+  --shadow-md: 0 4px 16px rgba(42, 8, 78, 0.09);
+  --shadow-lg: 0 8px 24px rgba(42, 8, 78, 0.14);
+  --shadow-gold-glow: 0 3px 12px rgba(255, 199, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.8);
+  --shadow-gold-glow-hover: 0 6px 20px rgba(255, 199, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-purple-glow: 0 4px 18px rgba(107, 27, 181, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  --shadow-purple-glow-hover: 0 6px 24px rgba(107, 27, 181, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  --shadow-card: 0 6px 20px rgba(42, 8, 78, 0.06);
+  --shadow-card-hover: 0 12px 30px rgba(62, 14, 109, 0.16), 0 2px 6px rgba(229, 169, 60, 0.2);
+  --shadow-brand-btn: 0 4px 14px rgba(107, 27, 181, 0.35);
+  --shadow-cta-gold: 0 4px 14px rgba(255, 199, 0, 0.45);
+  --shadow-cta-gold-hover: 0 6px 20px rgba(255, 199, 0, 0.65);
+  --shadow-auth-card: 0 16px 40px rgba(42, 8, 78, 0.14);
+  --shadow-bottom-nav: 0 -2px 14px rgba(26, 3, 47, 0.2);
+
+  /* Layout Dimensions & Radius */
+  --mobile-nav-height: 64px;
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --radius-2xl: 24px;
+  --radius-full: 9999px;
+  --radius-hero: 24px;
+  --radius-promo: 16px;
+  --radius-product-card: 18px;
+  --radius-confetti-card: 20px;
+
+  /* Responsive Breakpoints */
+  --bp-xs: 480px;
+  --bp-sm: 576px;
+  --bp-md: 768px;
+  --bp-lg: 992px;
+  --bp-xl: 1200px;
+}
