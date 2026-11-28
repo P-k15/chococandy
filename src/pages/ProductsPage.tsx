@@ -504,18 +504,11 @@ export function ProductsPage() {
               {totalPages > 1 ? (
                 <nav
                   aria-label="Catalog pagination"
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    gap: '0.75rem',
-                    marginTop: '1.5rem',
-                    flexWrap: 'wrap',
-                  }}
+                  className="catalog-pagination"
                 >
                   <button
                     type="button"
-                    className="btn btn-outline-primary"
+                    className="catalog-pagination-btn"
                     disabled={activePage <= 1}
                     onClick={() =>
                       updateSearchParams((next) => {
@@ -526,12 +519,12 @@ export function ProductsPage() {
                   >
                     Previous
                   </button>
-                  <span style={{ fontSize: 'var(--font-size-sm)', fontWeight: 600, color: 'var(--gray-700)' }}>
+                  <span className="catalog-pagination-indicator">
                     Page {activePage} of {totalPages}
                   </span>
                   <button
                     type="button"
-                    className="btn btn-outline-primary"
+                    className="catalog-pagination-btn"
                     disabled={activePage >= totalPages}
                     onClick={() =>
                       updateSearchParams((next) => {

@@ -646,6 +646,71 @@
   box-shadow: var(--shadow-md);
 }
 
+/* Catalog Pagination Controls
+ * Sits on the purple gradient page background, so buttons need
+ * high-contrast white/light styling to remain visible. */
+.catalog-pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.85rem;
+  margin-top: 1.75rem;
+  padding: 0.5rem 0;
+  flex-wrap: wrap;
+}
+
+.catalog-pagination-btn {
+  background: rgba(255, 255, 255, 0.12);
+  color: #FFFFFF;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  border-radius: var(--radius-full);
+  font-weight: 700;
+  font-family: var(--font-family-display);
+  font-size: 0.875rem;
+  padding: 0.55rem 1.4rem;
+  cursor: pointer;
+  transition: all var(--transition-base);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  letter-spacing: 0.01em;
+  text-decoration: none;
+}
+
+.catalog-pagination-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.25);
+  border-color: #FFFFFF;
+  color: #FFFFFF;
+  box-shadow: 0 4px 16px rgba(255, 255, 255, 0.2);
+  transform: translateY(-2px);
+}
+
+.catalog-pagination-btn:active:not(:disabled) {
+  transform: translateY(0);
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.catalog-pagination-btn:disabled {
+  background: rgba(255, 255, 255, 0.06);
+  color: rgba(255, 255, 255, 0.35);
+  border-color: rgba(255, 255, 255, 0.18);
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.catalog-pagination-indicator {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: rgba(255, 255, 255, 0.92);
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+  white-space: nowrap;
+}
+
 /* =========================
  * 3. ProductDetailPage
  * ========================= */
@@ -2423,6 +2488,20 @@
   .products-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.65rem;
+  }
+
+  .catalog-pagination {
+    gap: 0.6rem;
+    margin-top: 1.25rem;
+  }
+
+  .catalog-pagination-btn {
+    padding: 0.45rem 1.1rem;
+    font-size: 0.8125rem;
+  }
+
+  .catalog-pagination-indicator {
+    font-size: 0.8125rem;
   }
 
   .product-detail-layout {
