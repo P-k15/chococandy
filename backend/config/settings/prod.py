@@ -143,20 +143,29 @@ _r2_bucket = os.environ.get('R2_BUCKET_NAME', '').strip()
 _r2_access_key = os.environ.get('R2_ACCESS_KEY_ID', '').strip()
 _r2_secret_key = os.environ.get('R2_SECRET_ACCESS_KEY', '').strip()
 _r2_endpoint_url = os.environ.get('R2_ENDPOINT_URL', '').strip().rstrip('/')
-_r2_core = (_r2_bucket, _r2_access_key, _r2_secret_key, _r2_endpoint_url)
+_r2_account_id = os.environ.get('R2_ACCOUNT_ID', '').strip()
 
-if any(_r2_core):
+if not _r2_endpoint_url and _r2_account_id:
+    _r2_endpoint_url = f'https://{_r2_account_id}.r2.cloudflarestorage.com'
+
+_r2_public = (
+    os.environ.get('R2_PUBLIC_BASE_URL', '').strip()
+    or os.environ.get('R2_PUBLIC_DOMAIN', '').strip()
+)
+_r2_any = any([_r2_bucket, _r2_access_key, _r2_secret_key, _r2_endpoint_url, _r2_account_id, _r2_public])
+
+if _r2_any:
+    _r2_core = (_r2_bucket, _r2_access_key, _r2_secret_key, _r2_endpoint_url)
     if not all(_r2_core) or any(
         val.startswith(('YOUR_', 'replace-with-')) for val in _r2_core
     ):
         raise ImproperlyConfigured(
             'Partial or placeholder Cloudflare R2 credentials detected. '
-            'Configure all of R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_ENDPOINT_URL.'
+            'Configure all of R2_BUCKET_NAME, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and either R2_ENDPOINT_URL or R2_ACCOUNT_ID.'
         )
 
     _r2_public_domain = (
-        os.environ.get('R2_PUBLIC_DOMAIN', '')
-        .strip()
+        _r2_public
         .removeprefix('https://')
         .removeprefix('http://')
         .rstrip('/')
