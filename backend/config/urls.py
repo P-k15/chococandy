@@ -1,7 +1,11 @@
 """Root URL configuration for CHOCOCANDY API."""
+import io
+import uuid
+
 from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.http import FileResponse, HttpResponse
 from django.urls import include, path, re_path
 from django.views.static import serve
 
@@ -20,6 +24,7 @@ from apps.products.admin_views import (
     AdminStorePincodeView,
     AdminStoreSettingsView,
 )
+from apps.products.models import StoredImage
 from .admin_views import AdminOverviewView
 from .api_views import ApiNotFoundView, ApiRootView, HealthCheckView
 
@@ -29,6 +34,30 @@ admin.site.site_title = 'CHOCOCANDY Admin Portal'
 admin.site.index_title = 'Welcome to the CHOCOCANDY Operations Console'
 
 def serve_media(request, path):
+    # 1. Backward-compatibility: Check PostgreSQL StoredImage for matching filename or UUID
+    clean_name = path.rsplit('/', 1)[-1]
+    stored = StoredImage.objects.filter(filename__iexact=clean_name).first()
+    if not stored:
+        try:
+            raw_stem = clean_name.split('.')[0]
+            stored = StoredImage.objects.filter(pk=uuid.UUID(raw_stem)).first()
+        except (ValueError, AttributeError):
+            pass
+
+    if stored:
+        etag = f'"{stored.sha256 or stored.pk}"'
+        if_none_match = request.headers.get('If-None-Match')
+        if if_none_match and if_none_match.strip() == etag:
+            return HttpResponse(status=304)
+
+        buf = io.BytesIO(bytes(stored.data))
+        response = FileResponse(buf, content_type=stored.content_type)
+        response['Content-Length'] = str(stored.size_bytes or len(stored.data))
+        response['ETag'] = etag
+        response['Cache-Control'] = 'public, max-age=86400'
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
+
     return serve(request, path, document_root=settings.MEDIA_ROOT)
 
 

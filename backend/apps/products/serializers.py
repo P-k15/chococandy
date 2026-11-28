@@ -23,7 +23,7 @@ def is_valid_web_image_url(url: str | None) -> bool:
     lower = clean.lower()
     if lower.startswith('file:') or '/users/' in lower or '/desktop/' in lower:
         return False
-    # Must start with http://, https://, /media/, /assets/, assets/, media/, or products/
+    # Must start with http://, https://, /media/, /assets/, assets/, media/, products/, or /api/
     return bool(
         clean.startswith('http://')
         or clean.startswith('https://')
@@ -32,6 +32,8 @@ def is_valid_web_image_url(url: str | None) -> bool:
         or clean.startswith('assets/')
         or clean.startswith('media/')
         or clean.startswith('products/')
+        or clean.startswith('/api/')
+        or clean.startswith('api/')
     )
 
 
@@ -60,8 +62,17 @@ class ProductImageSerializer(serializers.ModelSerializer):
         model = ProductImage
         fields = ('id', 'image_url', 'resolved_image_url', 'alt_text', 'display_order', 'is_primary')
 
+    def to_representation(self, instance: ProductImage) -> dict[str, Any]:
+        data = super().to_representation(instance)
+        if not data.get('image_url') and instance.stored_image_id:
+            data['image_url'] = instance.stored_image.url
+        return data
+
     def get_resolved_image_url(self, obj: ProductImage) -> str | None:
-        return resolve_media_url(self.context.get('request'), obj.image_url)
+        url = obj.image_url
+        if not url and obj.stored_image_id:
+            url = obj.stored_image.url
+        return resolve_media_url(self.context.get('request'), url)
 
 
 class ProductSpecificationSerializer(serializers.ModelSerializer):

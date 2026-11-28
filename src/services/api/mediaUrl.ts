@@ -18,6 +18,8 @@ export function isValidWebMediaUrl(url: string | null | undefined): boolean {
     clean.startsWith('assets/') ||
     clean.startsWith('media/') ||
     clean.startsWith('products/') ||
+    clean.startsWith('/api/') ||
+    clean.startsWith('api/') ||
     /^https?:\/\//i.test(clean)
   );
 }
@@ -37,8 +39,14 @@ export function resolveMediaUrl(
     return raw;
   }
 
-  // 2. Dynamic backend media paths (e.g. /media/products/..., media/..., products/...)
-  if (raw.startsWith('/media/') || raw.startsWith('media/') || raw.startsWith('products/')) {
+  // 2. Dynamic backend media paths (e.g. /media/products/..., media/..., products/..., /api/products/images/...)
+  if (
+    raw.startsWith('/media/') ||
+    raw.startsWith('media/') ||
+    raw.startsWith('products/') ||
+    raw.startsWith('/api/') ||
+    raw.startsWith('api/')
+  ) {
     const cleanPath = raw.startsWith('/')
       ? raw
       : raw.startsWith('products/')
@@ -69,7 +77,9 @@ export function resolveMediaUrl(
     if (
       resolved.startsWith('/media/') ||
       resolved.startsWith('media/') ||
-      resolved.startsWith('products/')
+      resolved.startsWith('products/') ||
+      resolved.startsWith('/api/') ||
+      resolved.startsWith('api/')
     ) {
       const cleanPath = resolved.startsWith('/')
         ? resolved

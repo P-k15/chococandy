@@ -263,16 +263,13 @@ class AdminProductBulkTests(TestCase):
 
                 img = ProductImage.objects.filter(product=self.product).first()
                 self.assertIsNotNone(img)
-                self.assertTrue(img.image_url.startswith('/media/products/'))
+                self.assertTrue(img.image_url.startswith(('/api/products/images/', '/media/products/')))
                 self.assertTrue(img.is_primary)
-                self.assertTrue(data['matched'][0]['resolved_image_url'].startswith('http://testserver/media/products/'))
+                self.assertTrue(data['matched'][0]['resolved_image_url'].startswith(('http://testserver/api/products/images/', 'http://testserver/media/products/')))
 
-                # Verify image can be fetched via Django media routing
-                from django.test import RequestFactory
-                from config.urls import serve_media
-                rf = RequestFactory()
-                media_path = img.image_url.removeprefix('/media/')
-                fetch_resp = serve_media(rf.get(img.image_url), media_path)
+                # Verify image can be fetched via HTTP routing
+                fetch_resp = self.client.get(img.image_url)
+                self.assertEqual(fetch_resp.status_code, status.HTTP_200_OK)
                 try:
                     self.assertEqual(fetch_resp.status_code, status.HTTP_200_OK)
                     self.assertEqual(fetch_resp['Content-Type'], 'image/jpeg')
@@ -312,7 +309,7 @@ class AdminProductBulkTests(TestCase):
                 new_primary = ProductImage.objects.filter(product=self.product, is_primary=True).first()
                 self.assertIsNotNone(new_primary)
                 self.assertEqual(new_primary.display_order, 0)
-                self.assertTrue(new_primary.image_url.startswith('/media/products/'))
+                self.assertTrue(new_primary.image_url.startswith(('/api/products/images/', '/media/products/')))
 
                 # 3. Verify public product detail returns the new image as primary_image
                 detail_resp = self.client.get(f'/api/products/{self.product.slug}/')
@@ -360,7 +357,7 @@ class AdminProductBulkTests(TestCase):
                 # Secondary was added
                 sec_record = ProductImage.objects.filter(product=self.product, is_primary=False).first()
                 self.assertIsNotNone(sec_record)
-                self.assertTrue(sec_record.image_url.startswith('/media/products/'))
+                self.assertTrue(sec_record.image_url.startswith(('/api/products/images/', '/media/products/')))
                 self.assertEqual(sec_record.display_order, 1)
 
     def test_bulk_image_upload_rejects_invalid_extensions_and_mime_types(self) -> None:

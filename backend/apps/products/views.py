@@ -1,6 +1,10 @@
 """Public read-only API views for product listing, search, and detail retrieval."""
+import io
 import uuid
 
+from django.http import FileResponse, HttpResponse
+from django.shortcuts import get_object_or_404
+from rest_framework import status
 from rest_framework.exceptions import NotFound
 from rest_framework.generics import ListAPIView
 from rest_framework.permissions import AllowAny
@@ -11,6 +15,7 @@ from rest_framework.views import APIView
 from config.pagination import CatalogPagination
 
 from .filters import apply_product_filters, apply_product_search, get_public_product_queryset
+from .models import StoredImage
 from .serializers import ProductDetailSerializer, ProductListSerializer
 
 
@@ -70,3 +75,48 @@ class ProductDetailView(APIView):
 
         serializer = ProductDetailSerializer(product, context={'request': request})
         return Response(serializer.data)
+
+
+class ProductImageView(APIView):
+    """GET /api/products/images/<uuid:pk>/ — public streaming endpoint serving PostgreSQL-stored image binaries."""
+
+    permission_classes = [AllowAny]
+    authentication_classes = []
+
+    def get(
+        self,
+        request: Request,
+        pk: uuid.UUID | None = None,
+        filename: str | None = None,
+        name: str | None = None,
+    ) -> HttpResponse:
+        stored_image = None
+        if pk is not None:
+            stored_image = StoredImage.objects.filter(pk=pk).first()
+        elif name:
+            try:
+                raw_stem = name.split('.')[0]
+                val_uuid = uuid.UUID(raw_stem)
+                stored_image = StoredImage.objects.filter(pk=val_uuid).first()
+            except ValueError:
+                pass
+            if not stored_image:
+                clean_name = name.rsplit('/', 1)[-1]
+                stored_image = StoredImage.objects.filter(filename__iexact=clean_name).first()
+
+        if not stored_image:
+            raise NotFound('Image not found.')
+
+        etag = f'"{stored_image.sha256 or stored_image.pk}"'
+        if_none_match = request.headers.get('If-None-Match')
+        if if_none_match and if_none_match.strip() == etag:
+            return HttpResponse(status=status.HTTP_304_NOT_MODIFIED)
+
+        buf = io.BytesIO(bytes(stored_image.data))
+        response = FileResponse(buf, content_type=stored_image.content_type)
+        response['Content-Length'] = str(stored_image.size_bytes or len(stored_image.data))
+        response['ETag'] = etag
+        response['Cache-Control'] = 'public, max-age=31536000, immutable'
+        response['X-Content-Type-Options'] = 'nosniff'
+        return response
+

@@ -14,6 +14,13 @@ class Category(TimeStampedModel):
     slug = models.SlugField(max_length=140, unique=True)
     description = models.TextField(null=True, blank=True)
     image_url = models.CharField(max_length=500, null=True, blank=True)
+    stored_image = models.ForeignKey(
+        'products.StoredImage',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='categories',
+    )
     parent = models.ForeignKey(
         'self',
         on_delete=models.PROTECT,

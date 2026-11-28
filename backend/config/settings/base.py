@@ -134,6 +134,15 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = os.environ.get('MEDIA_URL', '/media/')
 MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', str(BASE_DIR.parent / 'public' / 'assets')))
 
+STORAGES = {
+    'default': {
+        'BACKEND': os.environ.get('DEFAULT_FILE_STORAGE', 'apps.products.storage.DatabaseStorage'),
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
+
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 REST_FRAMEWORK = {

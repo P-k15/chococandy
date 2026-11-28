@@ -7,6 +7,7 @@ import unittest
 from decimal import Decimal
 from unittest.mock import MagicMock, patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -262,7 +263,7 @@ assert prod.STORAGES['default']['OPTIONS']['custom_domain'] == 'pub-xyz.r2.dev'
 assert prod.MEDIA_URL == 'https://pub-xyz.r2.dev/'
 print('PROD_R2_OK')
 '''
-        proc = subprocess.run([sys.executable, '-c', code], cwd='backend', capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, '-c', code], cwd=str(settings.BASE_DIR), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, msg=f'Stderr: {proc.stderr}')
         self.assertIn('PROD_R2_OK', proc.stdout)
 
@@ -277,11 +278,11 @@ for k in ['R2_BUCKET_NAME', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ENDP
     os.environ.pop(k, None)
 
 import config.settings.prod as prod
-assert prod.STORAGES['default']['BACKEND'] == 'django.core.files.storage.FileSystemStorage'
+assert prod.STORAGES['default']['BACKEND'] == 'apps.products.storage.DatabaseStorage'
 assert prod.MEDIA_URL == '/media/'
 print('PROD_FALLBACK_OK')
 '''
-        proc = subprocess.run([sys.executable, '-c', code], cwd='backend', capture_output=True, text=True)
+        proc = subprocess.run([sys.executable, '-c', code], cwd=str(settings.BASE_DIR), capture_output=True, text=True)
         self.assertEqual(proc.returncode, 0, msg=f'Stderr: {proc.stderr}')
         self.assertIn('PROD_FALLBACK_OK', proc.stdout)
 

@@ -28,7 +28,7 @@ from apps.accounts.permissions import IsStaffOrAdmin
 from apps.cart.models import CartItem, Coupon, DiscountType
 from apps.categories.models import Category
 from apps.orders.models import Order
-from apps.products.models import Product, ProductImage, ProductSpecification
+from apps.products.models import Product, ProductImage, ProductSpecification, StoredImage
 from apps.products.serializers import (
     extract_base_image_stem,
     is_valid_web_image_url,
@@ -326,6 +326,7 @@ class AdminProductDetailView(APIView):
             {
                 'id': str(img.id),
                 'image_url': img.image_url,
+                'resolved_image_url': resolve_media_url(request, img.image_url),
                 'alt_text': img.alt_text,
                 'is_primary': img.is_primary,
                 'display_order': img.display_order,
@@ -442,14 +443,27 @@ class AdminProductDetailView(APIView):
         # Update primary image if provided
         if 'image_url' in data and data['image_url'] and is_valid_web_image_url(data['image_url']):
             img_url = str(data['image_url']).strip()
+            stored_img = None
+            if '/images/' in img_url:
+                try:
+                    parts = img_url.split('/images/')[-1].split('/')
+                    stored_img = StoredImage.objects.filter(pk=uuid.UUID(parts[0])).first()
+                except (ValueError, IndexError):
+                    pass
+            if not stored_img:
+                clean_fn = img_url.rsplit('/', 1)[-1]
+                stored_img = StoredImage.objects.filter(filename__iexact=clean_fn).first()
+
             primary = product.images.filter(is_primary=True).first()
             if primary:
                 primary.image_url = img_url
-                primary.save(update_fields=['image_url'])
+                primary.stored_image = stored_img
+                primary.save(update_fields=['image_url', 'stored_image'])
             else:
                 ProductImage.objects.create(
                     product=product,
                     image_url=img_url,
+                    stored_image=stored_img,
                     alt_text=product.name,
                     is_primary=True,
                     display_order=0,
@@ -1085,6 +1099,21 @@ class AdminBulkImageUploadView(APIView):
                 )
                 served_url = default_storage.url(saved_name)
 
+                # Find backing StoredImage if database storage is active
+                stored_img = None
+                if 'db-images/' in str(saved_name):
+                    parts = str(saved_name).split('/')
+                    for part in parts:
+                        try:
+                            val_uuid = uuid.UUID(part)
+                            stored_img = StoredImage.objects.filter(pk=val_uuid).first()
+                            if stored_img:
+                                break
+                        except ValueError:
+                            pass
+                if not stored_img:
+                    stored_img = StoredImage.objects.filter(filename__iexact=clean_filename).first()
+
                 # Determine if this image should be the primary image.
                 # Files matching SKU/slug without '_' suffix are treated as primary product images.
                 # Files with '_' suffix are treated as gallery secondary images if a primary image already exists.
@@ -1097,11 +1126,19 @@ class AdminBulkImageUploadView(APIView):
                         existing_img.is_primary = True
                         existing_img.display_order = 0
                         existing_img.alt_text = product.name
-                        existing_img.save(update_fields=['is_primary', 'display_order', 'alt_text'])
+                        update_fields = ['is_primary', 'display_order', 'alt_text']
+                        if stored_img:
+                            existing_img.stored_image = stored_img
+                            update_fields.append('stored_image')
+                        existing_img.save(update_fields=update_fields)
                         is_primary = True
                     else:
                         existing_img.alt_text = product.name
-                        existing_img.save(update_fields=['alt_text'])
+                        update_fields = ['alt_text']
+                        if stored_img:
+                            existing_img.stored_image = stored_img
+                            update_fields.append('stored_image')
+                        existing_img.save(update_fields=update_fields)
                         is_primary = existing_img.is_primary
                 else:
                     if not is_gallery_secondary:
@@ -1117,6 +1154,7 @@ class AdminBulkImageUploadView(APIView):
                     ProductImage.objects.create(
                         product=product,
                         image_url=served_url,
+                        stored_image=stored_img,
                         alt_text=product.name,
                         is_primary=is_primary,
                         display_order=order_num,
