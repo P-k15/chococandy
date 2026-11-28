@@ -2372,6 +2372,95 @@ class RazorpayCheckoutCompletionTests(_CheckoutFixturesMixin, APITestCase):
         self.assertEqual(cod_res.data['payment_method'], 'cod')
         self.assertEqual(cod_res.data['payment_status'], PaymentStatus.PENDING)
 
+    @patch('apps.orders.gateways.urllib.request.urlopen')
+    def test_live_payment_environment_controlled_safeguards(self, mock_urlopen) -> None:
+        """Verify dual-flag safety gates for Live Mode (ALLOW_LIVE_PAYMENTS=true + RAZORPAY_MODE=live)."""
+        order = self._make_pending_razorpay_order()
+        self.client.force_authenticate(user=self.customer)
+
+        # 1. ALLOW_LIVE_PAYMENTS=False + RAZORPAY_MODE='live' -> LIVE_PAYMENT_BLOCKED (400)
+        with override_settings(ALLOW_LIVE_PAYMENTS=False, RAZORPAY_MODE='live', RAZORPAY_KEY_ID='rzp_live_testkey'):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(res.data['error']['code'], 'live_payment_blocked')
+
+        # 2. ALLOW_LIVE_PAYMENTS=False + rzp_live key -> LIVE_PAYMENT_BLOCKED (400)
+        with override_settings(ALLOW_LIVE_PAYMENTS=False, RAZORPAY_MODE='test', RAZORPAY_KEY_ID='rzp_live_testkey'):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(res.data['error']['code'], 'live_payment_blocked')
+
+        # 3. ALLOW_LIVE_PAYMENTS=True + RAZORPAY_MODE='test' with live key -> LIVE_PAYMENT_BLOCKED (400)
+        with override_settings(ALLOW_LIVE_PAYMENTS=True, RAZORPAY_MODE='test', RAZORPAY_KEY_ID='rzp_live_testkey'):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+            self.assertEqual(res.data['error']['code'], 'live_payment_blocked')
+
+        # 4. ALLOW_LIVE_PAYMENTS=True + RAZORPAY_MODE='live' with test key -> GATEWAY_NOT_CONFIGURED (503)
+        with override_settings(ALLOW_LIVE_PAYMENTS=True, RAZORPAY_MODE='live', RAZORPAY_KEY_ID='rzp_test_wrongkey'):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(res.data['error']['code'], 'gateway_not_configured')
+
+        # 5. ALLOW_LIVE_PAYMENTS=True + RAZORPAY_MODE='live' with live key but missing webhook secret -> WEBHOOK_SECRET_NOT_CONFIGURED (503)
+        with override_settings(
+            ALLOW_LIVE_PAYMENTS=True,
+            RAZORPAY_MODE='live',
+            RAZORPAY_KEY_ID='rzp_live_validkey',
+            RAZORPAY_KEY_SECRET='rzp_live_validsecret',
+            RAZORPAY_WEBHOOK_SECRET='',
+        ):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(res.data['error']['code'], 'webhook_secret_not_configured')
+
+        # 6. Full valid live configuration -> order initialized with mode='live' and public live key
+        mock_urlopen.return_value = _FakeHttpResponse(
+            {'id': 'order_rzp_live_123', 'amount': 20000, 'currency': 'INR', 'status': 'created'}
+        )
+        with override_settings(
+            ALLOW_LIVE_PAYMENTS=True,
+            RAZORPAY_MODE='live',
+            RAZORPAY_KEY_ID='rzp_live_validkey',
+            RAZORPAY_KEY_SECRET='rzp_live_validsecret',
+            RAZORPAY_WEBHOOK_SECRET='rzp_live_validwebhooksecret',
+        ):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_200_OK)
+            self.assertEqual(res.data['key_id'], 'rzp_live_validkey')
+            self.assertEqual(res.data['mode'], 'live')
+            self.assertEqual(res.data['gateway_order_id'], 'order_rzp_live_123')
+
+        # 7. Invalid RAZORPAY_MODE (e.g. 'staging') -> INVALID_GATEWAY_MODE (503)
+        with override_settings(ALLOW_LIVE_PAYMENTS=True, RAZORPAY_MODE='staging', RAZORPAY_KEY_ID='rzp_live_validkey'):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(res.data['error']['code'], 'invalid_gateway_mode')
+
+        # 8. Missing Key Secret in Live Mode -> GATEWAY_NOT_CONFIGURED (503)
+        with override_settings(
+            ALLOW_LIVE_PAYMENTS=True,
+            RAZORPAY_MODE='live',
+            RAZORPAY_KEY_ID='rzp_live_validkey',
+            RAZORPAY_KEY_SECRET='',
+            RAZORPAY_WEBHOOK_SECRET='rzp_live_validwebhooksecret',
+        ):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(res.data['error']['code'], 'gateway_not_configured')
+
+        # 9. Missing Key Secret in Test Mode -> GATEWAY_NOT_CONFIGURED (503)
+        with override_settings(
+            ALLOW_LIVE_PAYMENTS=False,
+            RAZORPAY_MODE='test',
+            RAZORPAY_KEY_ID='rzp_test_validkey',
+            RAZORPAY_KEY_SECRET='',
+        ):
+            res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
+            self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
+            self.assertEqual(res.data['error']['code'], 'gateway_not_configured')
+
+
 
 
 

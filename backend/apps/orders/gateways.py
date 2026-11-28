@@ -80,23 +80,55 @@ class RazorpayGatewayAdapter(PaymentGatewayAdapter):
 
     gateway_name = 'razorpay'
 
-    def _get_credentials(self) -> tuple[str, str, str, str]:
+    def _get_credentials(self) -> tuple[str, str, str, str, bool]:
         key_id = getattr(settings, 'RAZORPAY_KEY_ID', '').strip()
         key_secret = getattr(settings, 'RAZORPAY_KEY_SECRET', '').strip()
         webhook_secret = getattr(settings, 'RAZORPAY_WEBHOOK_SECRET', '').strip()
         mode = getattr(settings, 'RAZORPAY_MODE', 'test').strip().lower() or 'test'
-        return key_id, key_secret, webhook_secret, mode
+        allow_live_payments = bool(getattr(settings, 'ALLOW_LIVE_PAYMENTS', False))
+        return key_id, key_secret, webhook_secret, mode, allow_live_payments
+
+    def _assert_live_safeguards(self, key_id: str, mode: str, allow_live: bool) -> None:
+        if mode not in {'test', 'live'}:
+            raise PaymentGatewayError(
+                'INVALID_GATEWAY_MODE',
+                f'Invalid RAZORPAY_MODE "{mode}". Mode must be either "test" or "live".',
+                http_status=503,
+            )
+        if mode == 'live' or key_id.startswith('rzp_live_'):
+            if not allow_live:
+                raise PaymentGatewayError(
+                    'LIVE_PAYMENT_BLOCKED',
+                    'Live payment processing is disabled. Configure ALLOW_LIVE_PAYMENTS=true and RAZORPAY_MODE=live after account activation.',
+                    http_status=400,
+                )
+            if mode != 'live':
+                raise PaymentGatewayError(
+                    'LIVE_PAYMENT_BLOCKED',
+                    'Live key detected while RAZORPAY_MODE is not "live".',
+                    http_status=400,
+                )
+            if not key_id.startswith('rzp_live_'):
+                raise PaymentGatewayError(
+                    'GATEWAY_NOT_CONFIGURED',
+                    'RAZORPAY_MODE is set to "live" but key_id does not start with "rzp_live_".',
+                    http_status=503,
+                )
+        else:
+            if not key_id.startswith('rzp_test_'):
+                raise PaymentGatewayError(
+                    'GATEWAY_NOT_CONFIGURED',
+                    'Razorpay test mode requires credentials starting with "rzp_test_".',
+                    http_status=503,
+                )
 
     def _assert_test_mode_only(self, key_id: str, mode: str) -> None:
-        if mode != 'test' or key_id.startswith('rzp_live_'):
-            raise PaymentGatewayError(
-                'LIVE_PAYMENT_BLOCKED',
-                'Live payment processing is disabled. Configure Razorpay test credentials (rzp_test_...).',
-                http_status=400,
-            )
+        """Preserve backwards-compatible method signature delegating to mode safeguards."""
+        allow_live = bool(getattr(settings, 'ALLOW_LIVE_PAYMENTS', False))
+        self._assert_live_safeguards(key_id, mode, allow_live)
 
     def validate_configuration(self) -> tuple[str, str]:
-        key_id, key_secret, _, mode = self._get_credentials()
+        key_id, key_secret, webhook_secret, mode, allow_live = self._get_credentials()
         if (
             not key_id
             or not key_secret
@@ -107,10 +139,17 @@ class RazorpayGatewayAdapter(PaymentGatewayAdapter):
         ):
             raise PaymentGatewayError(
                 'GATEWAY_NOT_CONFIGURED',
-                'Razorpay test credentials are not configured on the server.',
+                'Razorpay credentials are not configured on the server.',
                 http_status=503,
             )
-        self._assert_test_mode_only(key_id, mode)
+        self._assert_live_safeguards(key_id, mode, allow_live)
+        if mode == 'live':
+            if not webhook_secret or webhook_secret.startswith(('YOUR_', 'replace-with-')):
+                raise PaymentGatewayError(
+                    'WEBHOOK_SECRET_NOT_CONFIGURED',
+                    'Razorpay webhook secret must be configured for live payment processing.',
+                    http_status=503,
+                )
         return key_id, mode
 
     def create_order(
@@ -121,7 +160,7 @@ class RazorpayGatewayAdapter(PaymentGatewayAdapter):
         receipt: str,
         notes: dict[str, str] | None = None,
     ) -> GatewayOrderResult:
-        key_id, key_secret, _, _ = self._get_credentials()
+        key_id, key_secret, _, _, _ = self._get_credentials()
         _, mode = self.validate_configuration()
 
         amount_paise = int((Decimal(amount_decimal) * Decimal('100')).quantize(Decimal('1')))
@@ -256,14 +295,14 @@ class RazorpayGatewayAdapter(PaymentGatewayAdapter):
         gateway_payment_id: str,
         signature: str,
     ) -> bool:
-        key_id, key_secret, _, mode = self._get_credentials()
+        key_id, key_secret, _, mode, allow_live = self._get_credentials()
         if not key_secret:
             raise PaymentGatewayError(
                 'GATEWAY_NOT_CONFIGURED',
-                'Razorpay test credentials are not configured on the server.',
+                'Razorpay credentials are not configured on the server.',
                 http_status=503,
             )
-        self._assert_test_mode_only(key_id, mode)
+        self._assert_live_safeguards(key_id, mode, allow_live)
 
         if not gateway_order_id or not gateway_payment_id or not signature:
             return False
@@ -273,7 +312,7 @@ class RazorpayGatewayAdapter(PaymentGatewayAdapter):
         return hmac.compare_digest(expected, signature.strip())
 
     def verify_webhook_signature(self, *, raw_body: bytes, signature: str) -> bool:
-        _, _, webhook_secret, _ = self._get_credentials()
+        _, _, webhook_secret, _, _ = self._get_credentials()
         if not webhook_secret:
             raise PaymentGatewayError(
                 'WEBHOOK_SECRET_NOT_CONFIGURED',

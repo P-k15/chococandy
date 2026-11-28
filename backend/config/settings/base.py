@@ -161,12 +161,13 @@ REST_FRAMEWORK = {
     'EXCEPTION_HANDLER': 'config.exceptions.custom_exception_handler',
 }
 
-# Payment Gateway Configuration (test/sandbox mode only; keep secrets server-side)
+# Payment Gateway Configuration (test/sandbox mode default; keep secrets server-side)
 PAYMENT_GATEWAY = os.environ.get('PAYMENT_GATEWAY', 'razorpay').strip().lower() or 'razorpay'
 RAZORPAY_KEY_ID = os.environ.get('RAZORPAY_KEY_ID', '').strip()
 RAZORPAY_KEY_SECRET = os.environ.get('RAZORPAY_KEY_SECRET', '').strip()
 RAZORPAY_WEBHOOK_SECRET = os.environ.get('RAZORPAY_WEBHOOK_SECRET', '').strip()
 RAZORPAY_MODE = os.environ.get('RAZORPAY_MODE', 'test').strip().lower() or 'test'
+ALLOW_LIVE_PAYMENTS = env_bool('ALLOW_LIVE_PAYMENTS', False)
 RAZORPAY_API_BASE_URL = os.environ.get('RAZORPAY_API_BASE_URL', 'https://api.razorpay.com/v1').rstrip('/')
 
 # Checkout Inventory & Reservation Controls
