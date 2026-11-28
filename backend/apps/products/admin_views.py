@@ -29,6 +29,11 @@ from apps.cart.models import CartItem, Coupon, DiscountType
 from apps.categories.models import Category
 from apps.orders.models import Order
 from apps.products.models import Product, ProductImage, ProductSpecification
+from apps.products.serializers import (
+    extract_base_image_stem,
+    is_valid_web_image_url,
+    storage_file_exists,
+)
 from apps.stores.models import ServiceablePincode, Store
 from config.media import resolve_media_url
 
@@ -134,9 +139,11 @@ class AdminProductListCreateView(APIView):
 
         results = []
         for p in page_obj.object_list:
-            primary_img = next((img for img in p.images.all() if img.is_primary), None)
-            if not primary_img and p.images.exists():
-                primary_img = p.images.first()
+            valid_imgs = [
+                img for img in p.images.all()
+                if is_valid_web_image_url(img.image_url) and storage_file_exists(img.image_url)
+            ]
+            primary_img = next((img for img in valid_imgs if img.is_primary), None) or (valid_imgs[0] if valid_imgs else None)
 
             results.append({
                 'id': str(p.id),
@@ -253,7 +260,7 @@ class AdminProductListCreateView(APIView):
 
         # Primary image if provided
         image_url = data.get('image_url')
-        if image_url and str(image_url).strip():
+        if image_url and is_valid_web_image_url(image_url):
             ProductImage.objects.create(
                 product=product,
                 image_url=str(image_url).strip(),
@@ -292,6 +299,29 @@ class AdminProductDetailView(APIView):
         if not product:
             return Response({'error': {'message': 'Product not found.'}}, status=status.HTTP_404_NOT_FOUND)
 
+        raw_images = product.images.all()
+        valid_images = [
+            img for img in raw_images
+            if is_valid_web_image_url(img.image_url) and storage_file_exists(img.image_url)
+        ]
+        ordered_images = []
+        seen_urls = set()
+        seen_stems = set()
+
+        primary_img = next((img for img in valid_images if img.is_primary), None)
+        if primary_img:
+            seen_urls.add(primary_img.image_url.strip())
+            seen_stems.add(extract_base_image_stem(primary_img.image_url))
+            ordered_images.append(primary_img)
+
+        for img in valid_images:
+            norm = img.image_url.strip()
+            stem = extract_base_image_stem(img.image_url)
+            if norm not in seen_urls and stem not in seen_stems:
+                seen_urls.add(norm)
+                seen_stems.add(stem)
+                ordered_images.append(img)
+
         images = [
             {
                 'id': str(img.id),
@@ -300,7 +330,7 @@ class AdminProductDetailView(APIView):
                 'is_primary': img.is_primary,
                 'display_order': img.display_order,
             }
-            for img in product.images.all()
+            for img in ordered_images
         ]
 
         specs = [
@@ -410,7 +440,7 @@ class AdminProductDetailView(APIView):
         product.save()
 
         # Update primary image if provided
-        if 'image_url' in data and data['image_url']:
+        if 'image_url' in data and data['image_url'] and is_valid_web_image_url(data['image_url']):
             img_url = str(data['image_url']).strip()
             primary = product.images.filter(is_primary=True).first()
             if primary:
@@ -755,7 +785,7 @@ class AdminBulkProductUploadView(APIView):
                 'description': desc.strip(),
                 'short_description': short_desc.strip(),
                 'is_featured': is_featured,
-                'image_url': image_url.strip(),
+                'image_url': image_url.strip() if is_valid_web_image_url(image_url) else '',
             }
 
             if row_errors:
@@ -864,7 +894,7 @@ class AdminBulkProductUploadView(APIView):
                         existing_product.save()
                         updated_count += 1
 
-                        if item['image_url']:
+                        if item['image_url'] and is_valid_web_image_url(item['image_url']):
                             primary_img = existing_product.images.filter(is_primary=True).first()
                             if primary_img:
                                 primary_img.image_url = item['image_url']
@@ -897,7 +927,7 @@ class AdminBulkProductUploadView(APIView):
                     )
                     created_count += 1
 
-                    if item['image_url']:
+                    if item['image_url'] and is_valid_web_image_url(item['image_url']):
                         ProductImage.objects.create(
                             product=new_product,
                             image_url=item['image_url'],

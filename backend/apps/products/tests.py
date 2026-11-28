@@ -652,3 +652,47 @@ class ProductGalleryScenariosTests(TestCase):
         self.assertEqual(data['images'][1]['image_url'], '/assets/images/products/image_b.jpg')
         self.assertTrue(data['images'][0]['is_primary'])
 
+    def test_scenario_7_windows_paths_and_hex_stem_duplicates_filtered(self) -> None:
+        """7. Windows file paths and repeated hex stem uploads are safely filtered and deduplicated."""
+        product = Product.objects.create(
+            name='Candle Gold 8',
+            slug='number-candle-wax-8',
+            category=self.category,
+            price=Decimal('150.00'),
+        )
+        # Valid asset
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/number-candle-wax-8_ef67a16d.png',
+            alt_text='Candle 8',
+            display_order=0,
+            is_primary=True,
+        )
+        # Duplicate upload of same asset with different random hex hash
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/number-candle-wax-8_4438f669.png',
+            alt_text='Candle 8 Duplicate',
+            display_order=1,
+            is_primary=False,
+        )
+        # Windows local file path from malformed CSV import
+        ProductImage.objects.create(
+            product=product,
+            image_url=r'C:\Users\User\Desktop\CHOCOCANDY\UPLODED\No candles-Sku ready',
+            alt_text='Candle 8 Windows Path',
+            display_order=2,
+            is_primary=False,
+        )
+
+        resp = self.client.get(f'/api/products/{product.slug}/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        # Only the first valid asset is returned; duplicate stem and windows path are filtered out
+        self.assertEqual(len(data['images']), 1)
+        self.assertEqual(data['images'][0]['image_url'], '/assets/images/products/number-candle-wax-8_ef67a16d.png')
+        self.assertIsNotNone(data['primary_image'])
+        self.assertEqual(data['primary_image']['image_url'], '/assets/images/products/number-candle-wax-8_ef67a16d.png')
+
+

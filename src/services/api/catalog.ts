@@ -11,6 +11,7 @@ import type {
 import { apiClient } from './client';
 import {
   extractFilenameFromPath,
+  isValidWebMediaUrl,
   parseDecimal,
   resolveMediaUrl,
   stableNumericIdFromUuid,
@@ -77,6 +78,13 @@ function splitDescriptionBullets(description: string | null): readonly string[] 
   return lines.length > 0 ? lines : null;
 }
 
+function extractBaseStem(url: string): string {
+  const clean = url.trim().split('?')[0].split('#')[0];
+  const filename = clean.split('/').pop() || '';
+  const match = filename.match(/^(.+)_[0-9a-f]{8}\.[a-z0-9]+$/i);
+  return match ? match[1].toLowerCase() : filename.toLowerCase();
+}
+
 export function mapApiProduct(item: ApiProductListItem | ApiProductDetail): Product {
   // Collect candidate images: primary image first, then additional images
   const candidateImages: ApiProductImage[] = [];
@@ -87,8 +95,9 @@ export function mapApiProduct(item: ApiProductListItem | ApiProductDetail): Prod
     candidateImages.push(...item.images);
   }
 
-  // Filter out null/empty/invalid image entries and deduplicate by normalized URL
+  // Filter out null/empty/invalid image entries and deduplicate by normalized URL and stem
   const seenUrls = new Set<string>();
+  const seenStems = new Set<string>();
   const images: ProductImage[] = [];
 
   for (const rawImg of candidateImages) {
@@ -96,17 +105,22 @@ export function mapApiProduct(item: ApiProductListItem | ApiProductDetail): Prod
       continue;
     }
     const rawUrl = (rawImg.resolved_image_url || rawImg.image_url || '').trim();
-    if (!rawUrl) {
+    if (!rawUrl || !isValidWebMediaUrl(rawUrl)) {
       continue;
     }
 
     const mapped = mapApiProductImage(rawImg, item.name);
+    if (!mapped.localPath && !isValidWebMediaUrl(mapped.originalUrl)) {
+      continue;
+    }
     const normalizedKey = (mapped.localPath || mapped.originalUrl || '').trim().toLowerCase();
-    if (!normalizedKey || seenUrls.has(normalizedKey)) {
+    const stem = extractBaseStem(normalizedKey);
+    if (!normalizedKey || seenUrls.has(normalizedKey) || seenStems.has(stem)) {
       continue;
     }
 
     seenUrls.add(normalizedKey);
+    seenStems.add(stem);
     images.push(mapped);
   }
 

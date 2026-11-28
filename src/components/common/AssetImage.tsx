@@ -8,6 +8,7 @@ interface AssetImageProps {
   readonly fallbackIconClass?: string;
   readonly loading?: 'lazy' | 'eager';
   readonly style?: React.CSSProperties;
+  readonly onError?: () => void;
 }
 
 /**
@@ -22,8 +23,14 @@ export function AssetImage({
   fallbackIconClass = 'fas fa-image',
   loading = 'lazy',
   style,
+  onError,
 }: AssetImageProps) {
   const [hasError, setHasError] = useState(false);
+
+  const handleError = () => {
+    setHasError(true);
+    onError?.();
+  };
 
   if (!localPath || hasError) {
     return (
@@ -46,7 +53,7 @@ export function AssetImage({
       className={className}
       loading={loading}
       style={style}
-      onError={() => setHasError(true)}
+      onError={handleError}
     />
   );
 }

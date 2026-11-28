@@ -240,6 +240,45 @@ describe('CHOCOCANDY Product Image Gallery — 6 Required Scenarios', () => {
       assert.equal(product.images[0].localPath, '/assets/images/products/image_a.jpg');
       assert.equal(product.images[1].localPath, '/assets/images/products/image_b.jpg');
     });
+
+    it('Scenario 7: Windows paths and duplicate stem uploads are filtered and collapsed to 1', () => {
+      const apiProduct = {
+        id: '77777777-7777-4777-8777-777777777777',
+        name: 'Candle 8',
+        slug: 'number-candle-wax-8',
+        price: '150.00',
+        primary_image: {
+          id: 'img-1',
+          image_url: '/assets/images/products/number-candle-wax-8_ef67a16d.png',
+          resolved_image_url: '/assets/images/products/number-candle-wax-8_ef67a16d.png',
+          alt_text: 'Candle 8',
+        },
+        images: [
+          {
+            id: 'img-1',
+            image_url: '/assets/images/products/number-candle-wax-8_ef67a16d.png',
+            resolved_image_url: '/assets/images/products/number-candle-wax-8_ef67a16d.png',
+            alt_text: 'Candle 8',
+          },
+          {
+            id: 'img-2',
+            image_url: '/assets/images/products/number-candle-wax-8_4438f669.png',
+            resolved_image_url: '/assets/images/products/number-candle-wax-8_4438f669.png',
+            alt_text: 'Candle 8 Duplicate Stem',
+          },
+          {
+            id: 'img-3',
+            image_url: 'C:\\Users\\User\\Desktop\\CHOCOCANDY\\UPLODED\\No candles-Sku ready',
+            resolved_image_url: null,
+            alt_text: 'Windows Path',
+          },
+        ],
+      };
+
+      const product = catalogApiModule.mapApiProduct(apiProduct);
+      assert.equal(product.images.length, 1, 'Should filter out windows path and duplicate stem');
+      assert.equal(product.images[0].localPath, '/assets/images/products/number-candle-wax-8_ef67a16d.png');
+    });
   });
 
   describe('Part B: ZoomableGallery UI Rendering', () => {
@@ -452,6 +491,52 @@ describe('CHOCOCANDY Product Image Gallery — 6 Required Scenarios', () => {
 
       const thumbButtons = container.querySelectorAll('.zoom-gallery-thumb-btn');
       assert.equal(thumbButtons.length, 2, 'Must render exactly 2 thumbnails (A and B), no duplicate of A');
+    });
+
+    it('Scenario 7: Windows paths and duplicate stems in ZoomableGallery are filtered down to single image with no thumbnails', async () => {
+      const images = [
+        {
+          id: 'img-1',
+          filename: 'number-candle-wax-8_ef67a16d.png',
+          originalUrl: '/media/products/number-candle-wax-8_ef67a16d.png',
+          localPath: '/assets/images/products/number-candle-wax-8_ef67a16d.png',
+          alt: 'Candle 8',
+        },
+        {
+          id: 'img-2',
+          filename: 'number-candle-wax-8_4438f669.png',
+          originalUrl: '/media/products/number-candle-wax-8_4438f669.png',
+          localPath: '/assets/images/products/number-candle-wax-8_4438f669.png',
+          alt: 'Candle 8 Duplicate Stem',
+        },
+        {
+          id: 'img-3',
+          filename: 'No candles-Sku ready',
+          originalUrl: 'C:\\Users\\User\\Desktop\\CHOCOCANDY\\UPLODED\\No candles-Sku ready',
+          localPath: null,
+          alt: 'Windows Path',
+        },
+      ];
+
+      const container = env.document.createElement('div');
+      env.document.body.appendChild(container);
+      const root = createRoot(container);
+      await React.act(async () => {
+        root.render(
+          React.createElement(zoomableGalleryModule.ZoomableGallery, {
+            images,
+            productName: 'Candle 8',
+          })
+        );
+        await flushAsyncTicks(30);
+      });
+
+      const thumbsContainer = container.querySelector('.zoom-gallery-thumbs');
+      assert.equal(thumbsContainer, null, 'Must NOT render thumbnails when only 1 distinct valid image remains');
+
+      const mainImg = container.querySelector('.zoom-gallery-main-img');
+      assert.ok(mainImg, 'Must render the single valid image on stage');
+      assert.equal(mainImg.getAttribute('src'), '/assets/images/products/number-candle-wax-8_ef67a16d.png');
     });
   });
 });

@@ -1,12 +1,70 @@
 """Serializers for public read-only Product catalog, gallery, and specification APIs."""
+import re
 from typing import Any
 
+from django.core.files.storage import default_storage
 from rest_framework import serializers
 
 from apps.categories.serializers import CategorySummarySerializer
 from config.media import resolve_media_url
 
 from .models import Product, ProductImage, ProductSpecification
+
+
+def is_valid_web_image_url(url: str | None) -> bool:
+    """Return True if url is a valid web asset URL/path, rejecting local filesystem paths."""
+    if not url or not str(url).strip():
+        return False
+    clean = str(url).strip()
+    # Reject Windows drive letters (e.g. C:\, D:\) or backslashes
+    if '\\' in clean or re.match(r'^[a-zA-Z]:', clean):
+        return False
+    # Reject file://, /users/, or /desktop/
+    lower = clean.lower()
+    if lower.startswith('file:') or '/users/' in lower or '/desktop/' in lower:
+        return False
+    # Must start with http://, https://, /media/, /assets/, assets/, media/, or products/
+    return bool(
+        clean.startswith('http://')
+        or clean.startswith('https://')
+        or clean.startswith('/media/')
+        or clean.startswith('/assets/')
+        or clean.startswith('assets/')
+        or clean.startswith('media/')
+        or clean.startswith('products/')
+    )
+
+
+def extract_base_image_stem(url: str) -> str:
+    """Extract base product stem to detect repeated uploads with generated random hex hashes."""
+    clean = url.strip().split('?')[0].split('#')[0]
+    filename = clean.rsplit('/', 1)[-1]
+    # Match {stem}_{8hex}.ext (e.g. number-candle-wax-8_ef67a16d.png)
+    match = re.match(r'^(.+)_[0-9a-f]{8}\.[a-zA-Z0-9]+$', filename, re.IGNORECASE)
+    if match:
+        return match.group(1).lower()
+    return filename.lower()
+
+
+def storage_file_exists(url: str) -> bool:
+    """Verify local media file actually exists on storage disk to prune orphaned 404 records."""
+    if not url:
+        return False
+    clean = url.strip()
+    storage_path = None
+    if clean.startswith('/media/'):
+        storage_path = clean[len('/media/'):]
+    elif clean.startswith('media/'):
+        storage_path = clean[len('media/'):]
+    elif clean.startswith('products/'):
+        storage_path = clean
+
+    if storage_path:
+        try:
+            return default_storage.exists(storage_path)
+        except Exception:
+            return True
+    return True
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
@@ -67,7 +125,10 @@ class ProductListSerializer(serializers.ModelSerializer):
         return round(((obj.original_price - obj.price) / obj.original_price) * 100)
 
     def get_primary_image(self, obj: Product) -> dict[str, Any] | None:
-        valid_images = [img for img in obj.images.all() if img.image_url and img.image_url.strip()]
+        valid_images = [
+            img for img in obj.images.all()
+            if is_valid_web_image_url(img.image_url) and storage_file_exists(img.image_url)
+        ]
         if not valid_images:
             return None
         chosen = next((img for img in valid_images if img.is_primary), valid_images[0])
@@ -93,8 +154,11 @@ class ProductDetailSerializer(ProductListSerializer):
         if not raw_images:
             return []
 
-        # Exclude null, empty, or whitespace-only image URLs
-        valid_images = [img for img in raw_images if img.image_url and img.image_url.strip()]
+        # Exclude null, empty, invalid local paths, or missing storage files
+        valid_images = [
+            img for img in raw_images
+            if is_valid_web_image_url(img.image_url) and storage_file_exists(img.image_url)
+        ]
         if not valid_images:
             return []
 
@@ -103,6 +167,7 @@ class ProductDetailSerializer(ProductListSerializer):
 
         ordered_images: list[ProductImage] = []
         seen_urls: set[str] = set()
+        seen_stems: set[str] = set()
 
         def normalize_url(url: str | None) -> str:
             if not url:
@@ -112,15 +177,19 @@ class ProductDetailSerializer(ProductListSerializer):
         # Place primary image first if present
         if primary_img:
             norm = normalize_url(primary_img.image_url)
+            stem = extract_base_image_stem(primary_img.image_url)
             if norm:
                 seen_urls.add(norm)
+                seen_stems.add(stem)
                 ordered_images.append(primary_img)
 
-        # Append remaining valid images preserving ordering and deduplicating by URL
+        # Append remaining valid images preserving ordering and deduplicating by URL and stem
         for img in valid_images:
             norm = normalize_url(img.image_url)
-            if norm and norm not in seen_urls:
+            stem = extract_base_image_stem(img.image_url)
+            if norm and norm not in seen_urls and stem not in seen_stems:
                 seen_urls.add(norm)
+                seen_stems.add(stem)
                 ordered_images.append(img)
 
         serializer = ProductImageSerializer(ordered_images, many=True, context=self.context)

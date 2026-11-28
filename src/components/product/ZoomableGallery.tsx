@@ -30,23 +30,57 @@ export function ZoomableGallery({ images, productName }: ZoomableGalleryProps) {
   const [isZoomActive, setIsZoomActive] = useState(false);
   const [isPinnedZoom, setIsPinnedZoom] = useState(false);
   const [zoomPoint, setZoomPoint] = useState<ZoomPoint>(DEFAULT_ZOOM_POINT);
+  const [failedKeys, setFailedKeys] = useState<Set<string>>(() => new Set());
 
-  // Defensively filter out null/empty images and deduplicate by normalized URL
+  // Defensively filter out invalid paths and deduplicate by normalized URL and stem
   const sanitizedImages = useMemo(() => {
     const seen = new Set<string>();
+    const seenStems = new Set<string>();
     const valid: ProductImage[] = [];
+
     for (const img of images ?? []) {
       if (!img || typeof img !== 'object') continue;
-      const key = (img.localPath || img.originalUrl || '').trim().toLowerCase();
-      if (!key || seen.has(key)) continue;
+      const pathOrUrl = (img.localPath || img.originalUrl || '').trim();
+      if (!pathOrUrl) continue;
+
+      // Reject local Windows paths or backslashes
+      if (pathOrUrl.includes('\\') || /^[a-zA-Z]:/i.test(pathOrUrl)) continue;
+
+      const key = pathOrUrl.toLowerCase();
+      const clean = key.split('?')[0].split('#')[0];
+      const filename = clean.split('/').pop() || '';
+      const match = filename.match(/^(.+)_[0-9a-f]{8}\.[a-z0-9]+$/i);
+      const stem = match ? match[1].toLowerCase() : filename.toLowerCase();
+
+      if (seen.has(key) || seenStems.has(stem)) continue;
       seen.add(key);
+      seenStems.add(stem);
       valid.push(img);
     }
     return valid;
   }, [images]);
 
-  const safeIndex = activeIndex < sanitizedImages.length ? activeIndex : 0;
-  const activeImage = sanitizedImages[safeIndex] ?? null;
+  const handleImageError = (img: ProductImage) => {
+    const key = (img.localPath || img.originalUrl || '').trim().toLowerCase();
+    if (key) {
+      setFailedKeys((prev) => {
+        if (prev.has(key)) return prev;
+        const next = new Set(prev);
+        next.add(key);
+        return next;
+      });
+    }
+  };
+
+  const displayImages = useMemo(() => {
+    return sanitizedImages.filter((img) => {
+      const key = (img.localPath || img.originalUrl || '').trim().toLowerCase();
+      return !failedKeys.has(key);
+    });
+  }, [sanitizedImages, failedKeys]);
+
+  const safeIndex = activeIndex < displayImages.length ? activeIndex : 0;
+  const activeImage = displayImages[safeIndex] ?? null;
   const canZoom = activeImage !== null && activeImage.localPath !== null;
 
   const updateZoomFromPointer = (event: MouseEvent<HTMLDivElement>) => {
@@ -107,6 +141,9 @@ export function ZoomableGallery({ images, productName }: ZoomableGalleryProps) {
           alt={activeImage?.alt || productName}
           className="zoom-gallery-main-img"
           loading="eager"
+          onError={() => {
+            if (activeImage) handleImageError(activeImage);
+          }}
           fallbackLabel={
             activeImage
               ? `${activeImage.filename} unavailable offline`
@@ -140,16 +177,16 @@ export function ZoomableGallery({ images, productName }: ZoomableGalleryProps) {
         ) : null}
       </div>
 
-      {sanitizedImages.length > 1 ? (
+      {displayImages.length > 1 ? (
         <div className="zoom-gallery-thumbs" role="list" aria-label="Product thumbnails">
-          {sanitizedImages.map((image, index) => {
+          {displayImages.map((image, index) => {
             const isSelected = index === safeIndex;
             return (
               <button
                 key={image.id || `thumb-${index}`}
                 type="button"
                 role="listitem"
-                aria-label={`View image ${index + 1} of ${sanitizedImages.length}`}
+                aria-label={`View image ${index + 1} of ${displayImages.length}`}
                 aria-current={isSelected ? 'true' : undefined}
                 className={`zoom-gallery-thumb-btn${
                   isSelected ? ' zoom-gallery-thumb-btn--active' : ''
@@ -163,6 +200,7 @@ export function ZoomableGallery({ images, productName }: ZoomableGalleryProps) {
                   fallbackLabel="N/A"
                   fallbackIconClass="fas fa-image"
                   style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                  onError={() => handleImageError(image)}
                 />
               </button>
             );

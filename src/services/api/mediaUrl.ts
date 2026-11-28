@@ -2,12 +2,35 @@ import { getFrontendEnv } from '@/config/env';
 
 /** Shared formatting, UUID-to-fallback-ID, and media path resolution helpers. */
 
+export function isValidWebMediaUrl(url: string | null | undefined): boolean {
+  if (!url || typeof url !== 'string') return false;
+  const clean = url.trim();
+  if (!clean) return false;
+  // Reject Windows drive letters (e.g. C:\), backslashes, file: schemes, and local user dirs
+  if (clean.includes('\\') || /^[a-zA-Z]:/i.test(clean)) return false;
+  const lower = clean.toLowerCase();
+  if (lower.startsWith('file:') || lower.includes('/users/') || lower.includes('/desktop/')) {
+    return false;
+  }
+  return (
+    clean.startsWith('/assets/') ||
+    clean.startsWith('/media/') ||
+    clean.startsWith('assets/') ||
+    clean.startsWith('media/') ||
+    clean.startsWith('products/') ||
+    /^https?:\/\//i.test(clean)
+  );
+}
+
 export function resolveMediaUrl(
   imageUrl: string | null | undefined,
   resolvedImageUrl?: string | null,
 ): string | null {
-  const raw = typeof imageUrl === 'string' ? imageUrl.trim() : '';
-  const resolved = typeof resolvedImageUrl === 'string' ? resolvedImageUrl.trim() : '';
+  const raw = typeof imageUrl === 'string' && isValidWebMediaUrl(imageUrl) ? imageUrl.trim() : '';
+  const resolved =
+    typeof resolvedImageUrl === 'string' && isValidWebMediaUrl(resolvedImageUrl)
+      ? resolvedImageUrl.trim()
+      : '';
 
   // 1. Static template assets bundled with the frontend (e.g. /assets/images/...)
   if (raw.startsWith('/assets/')) {
@@ -56,7 +79,7 @@ export function resolveMediaUrl(
     return resolved;
   }
 
-  return raw || null;
+  return null;
 }
 
 export function extractFilenameFromPath(url: string | null | undefined): string {
