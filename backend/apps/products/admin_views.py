@@ -1060,23 +1060,37 @@ class AdminBulkImageUploadView(APIView):
                 # Files with '_' suffix are treated as gallery secondary images if a primary image already exists.
                 is_gallery_secondary = '_' in stem and product.images.filter(is_primary=True).exists()
 
-                if not is_gallery_secondary:
-                    # Demote existing primary images and bump display order so new image becomes primary at order 0
-                    product.images.filter(is_primary=True).update(is_primary=False)
-                    product.images.all().update(display_order=models.F('display_order') + 1)
-                    is_primary = True
-                    order_num = 0
+                existing_img = product.images.filter(image_url=served_url).first()
+                if existing_img:
+                    if not is_gallery_secondary:
+                        product.images.filter(is_primary=True).exclude(pk=existing_img.pk).update(is_primary=False)
+                        existing_img.is_primary = True
+                        existing_img.display_order = 0
+                        existing_img.alt_text = product.name
+                        existing_img.save(update_fields=['is_primary', 'display_order', 'alt_text'])
+                        is_primary = True
+                    else:
+                        existing_img.alt_text = product.name
+                        existing_img.save(update_fields=['alt_text'])
+                        is_primary = existing_img.is_primary
                 else:
-                    is_primary = False
-                    order_num = product.images.count()
+                    if not is_gallery_secondary:
+                        # Demote existing primary images and bump display order so new image becomes primary at order 0
+                        product.images.filter(is_primary=True).update(is_primary=False)
+                        product.images.all().update(display_order=models.F('display_order') + 1)
+                        is_primary = True
+                        order_num = 0
+                    else:
+                        is_primary = False
+                        order_num = product.images.count()
 
-                ProductImage.objects.create(
-                    product=product,
-                    image_url=served_url,
-                    alt_text=product.name,
-                    is_primary=is_primary,
-                    display_order=order_num,
-                )
+                    ProductImage.objects.create(
+                        product=product,
+                        image_url=served_url,
+                        alt_text=product.name,
+                        is_primary=is_primary,
+                        display_order=order_num,
+                    )
 
                 matched.append({
                     'file': safe_name,

@@ -78,14 +78,38 @@ function splitDescriptionBullets(description: string | null): readonly string[] 
 }
 
 export function mapApiProduct(item: ApiProductListItem | ApiProductDetail): Product {
-  const rawImages: readonly ApiProductImage[] =
-    'images' in item && Array.isArray(item.images) && item.images.length > 0
-      ? item.images
-      : item.primary_image
-        ? [item.primary_image]
-        : [];
+  // Collect candidate images: primary image first, then additional images
+  const candidateImages: ApiProductImage[] = [];
+  if (item.primary_image) {
+    candidateImages.push(item.primary_image);
+  }
+  if ('images' in item && Array.isArray(item.images)) {
+    candidateImages.push(...item.images);
+  }
 
-  const images = rawImages.map((img) => mapApiProductImage(img, item.name));
+  // Filter out null/empty/invalid image entries and deduplicate by normalized URL
+  const seenUrls = new Set<string>();
+  const images: ProductImage[] = [];
+
+  for (const rawImg of candidateImages) {
+    if (!rawImg || typeof rawImg !== 'object') {
+      continue;
+    }
+    const rawUrl = (rawImg.resolved_image_url || rawImg.image_url || '').trim();
+    if (!rawUrl) {
+      continue;
+    }
+
+    const mapped = mapApiProductImage(rawImg, item.name);
+    const normalizedKey = (mapped.localPath || mapped.originalUrl || '').trim().toLowerCase();
+    if (!normalizedKey || seenUrls.has(normalizedKey)) {
+      continue;
+    }
+
+    seenUrls.add(normalizedKey);
+    images.push(mapped);
+  }
+
   const price = parseDecimal(item.price, 0);
   const originalPrice =
     item.original_price !== null && item.original_price !== undefined

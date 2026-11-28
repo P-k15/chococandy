@@ -52,7 +52,7 @@ def get_public_product_queryset(*, include_specs: bool = False) -> QuerySet[Prod
     """Return active catalog products in active categories with prefetched media (and specs for detail)."""
     images_prefetch = Prefetch(
         'images',
-        queryset=ProductImage.objects.order_by('display_order', 'created_at'),
+        queryset=ProductImage.objects.exclude(image_url__isnull=True).exclude(image_url__exact='').order_by('display_order', 'created_at'),
     )
     prefetches: list[Prefetch] = [images_prefetch]
     if include_specs:

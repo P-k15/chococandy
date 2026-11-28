@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from 'react';
+import { useState, useMemo, type MouseEvent } from 'react';
 import type { ProductImage } from '@/types';
 import { AssetImage } from '../common/AssetImage';
 
@@ -31,8 +31,22 @@ export function ZoomableGallery({ images, productName }: ZoomableGalleryProps) {
   const [isPinnedZoom, setIsPinnedZoom] = useState(false);
   const [zoomPoint, setZoomPoint] = useState<ZoomPoint>(DEFAULT_ZOOM_POINT);
 
-  const safeIndex = activeIndex < images.length ? activeIndex : 0;
-  const activeImage = images[safeIndex] ?? null;
+  // Defensively filter out null/empty images and deduplicate by normalized URL
+  const sanitizedImages = useMemo(() => {
+    const seen = new Set<string>();
+    const valid: ProductImage[] = [];
+    for (const img of images ?? []) {
+      if (!img || typeof img !== 'object') continue;
+      const key = (img.localPath || img.originalUrl || '').trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      valid.push(img);
+    }
+    return valid;
+  }, [images]);
+
+  const safeIndex = activeIndex < sanitizedImages.length ? activeIndex : 0;
+  const activeImage = sanitizedImages[safeIndex] ?? null;
   const canZoom = activeImage !== null && activeImage.localPath !== null;
 
   const updateZoomFromPointer = (event: MouseEvent<HTMLDivElement>) => {
@@ -126,16 +140,16 @@ export function ZoomableGallery({ images, productName }: ZoomableGalleryProps) {
         ) : null}
       </div>
 
-      {images.length > 0 ? (
+      {sanitizedImages.length > 1 ? (
         <div className="zoom-gallery-thumbs" role="list" aria-label="Product thumbnails">
-          {images.map((image, index) => {
+          {sanitizedImages.map((image, index) => {
             const isSelected = index === safeIndex;
             return (
               <button
-                key={image.id}
+                key={image.id || `thumb-${index}`}
                 type="button"
                 role="listitem"
-                aria-label={`View image ${index + 1} of ${images.length}`}
+                aria-label={`View image ${index + 1} of ${sanitizedImages.length}`}
                 aria-current={isSelected ? 'true' : undefined}
                 className={`zoom-gallery-thumb-btn${
                   isSelected ? ' zoom-gallery-thumb-btn--active' : ''

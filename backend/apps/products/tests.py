@@ -414,3 +414,241 @@ class CatalogImportTests(TestCase):
         valid_prod = Product.objects.get(slug='valid-balloon')
         self.assertIsNone(valid_prod.sku)
 
+
+class ProductGalleryScenariosTests(TestCase):
+    """Automated tests for the 6 specific product image gallery scenarios."""
+
+    def setUp(self) -> None:
+        self.client = APIClient()
+        self.category = Category.objects.create(name='Party Supplies', slug='party-supplies')
+
+    def test_scenario_1_product_with_one_uploaded_image(self) -> None:
+        """1. Product with one uploaded image produces exactly one gallery image."""
+        product = Product.objects.create(
+            name='Single Image Balloon',
+            slug='single-image-balloon',
+            category=self.category,
+            price=Decimal('199.00'),
+        )
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/single.jpg',
+            alt_text='Single Image Balloon',
+            display_order=0,
+            is_primary=True,
+        )
+
+        resp = self.client.get(f'/api/products/{product.slug}/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        self.assertIsNotNone(data['primary_image'])
+        self.assertEqual(data['primary_image']['image_url'], '/assets/images/products/single.jpg')
+        self.assertEqual(len(data['images']), 1)
+        self.assertEqual(data['images'][0]['image_url'], '/assets/images/products/single.jpg')
+        self.assertTrue(data['images'][0]['is_primary'])
+
+    def test_scenario_2_product_with_three_different_uploaded_images(self) -> None:
+        """2. Product with three different uploaded images displays all valid images in order."""
+        product = Product.objects.create(
+            name='Three Images Banner',
+            slug='three-images-banner',
+            category=self.category,
+            price=Decimal('299.00'),
+        )
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/banner_1.jpg',
+            alt_text='Banner Front',
+            display_order=0,
+            is_primary=True,
+        )
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/banner_2.jpg',
+            alt_text='Banner Side',
+            display_order=1,
+            is_primary=False,
+        )
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/banner_3.jpg',
+            alt_text='Banner Detail',
+            display_order=2,
+            is_primary=False,
+        )
+
+        resp = self.client.get(f'/api/products/{product.slug}/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        self.assertEqual(len(data['images']), 3)
+        self.assertEqual(
+            [img['image_url'] for img in data['images']],
+            [
+                '/assets/images/products/banner_1.jpg',
+                '/assets/images/products/banner_2.jpg',
+                '/assets/images/products/banner_3.jpg',
+            ],
+        )
+        self.assertTrue(data['images'][0]['is_primary'])
+        self.assertFalse(data['images'][1]['is_primary'])
+        self.assertFalse(data['images'][2]['is_primary'])
+
+    def test_scenario_3_product_with_duplicate_image_urls(self) -> None:
+        """3. Product with duplicate image URLs does not render duplicates repeatedly."""
+        product = Product.objects.create(
+            name='Duplicate Image Cake Stand',
+            slug='duplicate-image-cake-stand',
+            category=self.category,
+            price=Decimal('499.00'),
+        )
+        # Primary image
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/cake_stand.jpg',
+            alt_text='Cake Stand Primary',
+            display_order=0,
+            is_primary=True,
+        )
+        # Multiple secondary records referencing identical URL
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/cake_stand.jpg',
+            alt_text='Cake Stand Dupe 1',
+            display_order=1,
+            is_primary=False,
+        )
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/cake_stand.jpg',
+            alt_text='Cake Stand Dupe 2',
+            display_order=2,
+            is_primary=False,
+        )
+
+        resp = self.client.get(f'/api/products/{product.slug}/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        # Deduplicated to exactly 1 image
+        self.assertEqual(len(data['images']), 1)
+        self.assertEqual(data['images'][0]['image_url'], '/assets/images/products/cake_stand.jpg')
+
+    def test_scenario_4_product_with_null_or_empty_image_entries(self) -> None:
+        """4. Product with null or empty image entries excludes invalid entries."""
+        product = Product.objects.create(
+            name='Partially Empty Images',
+            slug='partially-empty-images',
+            category=self.category,
+            price=Decimal('150.00'),
+        )
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/valid_one.jpg',
+            alt_text='Valid Image',
+            display_order=0,
+            is_primary=True,
+        )
+        ProductImage.objects.create(
+            product=product,
+            image_url='',
+            alt_text='Empty URL Image',
+            display_order=1,
+            is_primary=False,
+        )
+        ProductImage.objects.create(
+            product=product,
+            image_url='   ',
+            alt_text='Whitespace URL Image',
+            display_order=2,
+            is_primary=False,
+        )
+
+        resp = self.client.get(f'/api/products/{product.slug}/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        # Only the valid image is returned; empty/whitespace entries are excluded
+        self.assertEqual(len(data['images']), 1)
+        self.assertEqual(data['images'][0]['image_url'], '/assets/images/products/valid_one.jpg')
+
+        # Product with ONLY empty images returns empty list and None primary_image
+        empty_prod = Product.objects.create(
+            name='All Empty Images',
+            slug='all-empty-images',
+            category=self.category,
+            price=Decimal('150.00'),
+        )
+        ProductImage.objects.create(
+            product=empty_prod,
+            image_url='',
+            alt_text='Empty',
+            display_order=0,
+            is_primary=True,
+        )
+        resp_empty = self.client.get(f'/api/products/{empty_prod.slug}/')
+        self.assertEqual(resp_empty.status_code, 200)
+        data_empty = resp_empty.json()
+        self.assertIsNone(data_empty['primary_image'])
+        self.assertEqual(data_empty['images'], [])
+
+    def test_scenario_5_product_with_no_uploaded_images(self) -> None:
+        """5. Product with no uploaded images returns empty images list and None primary."""
+        product = Product.objects.create(
+            name='No Images Gift Box',
+            slug='no-images-gift-box',
+            category=self.category,
+            price=Decimal('350.00'),
+        )
+
+        resp = self.client.get(f'/api/products/{product.slug}/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        self.assertIsNone(data['primary_image'])
+        self.assertEqual(data['images'], [])
+
+    def test_scenario_6_product_whose_primary_image_appears_in_additional_images(self) -> None:
+        """6. Product whose primary image also appears in additional image list is not duplicated."""
+        product = Product.objects.create(
+            name='Primary Repeated in Additional',
+            slug='primary-repeated-in-additional',
+            category=self.category,
+            price=Decimal('550.00'),
+        )
+        # Primary image A
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/image_a.jpg',
+            alt_text='Image A Primary',
+            display_order=0,
+            is_primary=True,
+        )
+        # Secondary image repeating URL A
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/image_a.jpg',
+            alt_text='Image A Repeat',
+            display_order=1,
+            is_primary=False,
+        )
+        # Distinct secondary image B
+        ProductImage.objects.create(
+            product=product,
+            image_url='/assets/images/products/image_b.jpg',
+            alt_text='Image B',
+            display_order=2,
+            is_primary=False,
+        )
+
+        resp = self.client.get(f'/api/products/{product.slug}/')
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+
+        # Primary image A is first, B is second, and A is NOT duplicated
+        self.assertEqual(len(data['images']), 2)
+        self.assertEqual(data['images'][0]['image_url'], '/assets/images/products/image_a.jpg')
+        self.assertEqual(data['images'][1]['image_url'], '/assets/images/products/image_b.jpg')
+        self.assertTrue(data['images'][0]['is_primary'])
+
