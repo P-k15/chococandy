@@ -178,8 +178,11 @@ export function AdminOverviewPage() {
   const [confirmDialog, setConfirmDialog] = useState<{
     title: string;
     message: string;
-    onConfirm: () => void;
+    onConfirm: () => void | Promise<void>;
+    confirmLabel?: string;
+    isDanger?: boolean;
   } | null>(null);
+  const [isConfirmingAction, setIsConfirmingAction] = useState(false);
 
   useEffect(() => {
     document.title = 'CHOCOCANDY Vendor Console';
@@ -222,6 +225,7 @@ export function AdminOverviewPage() {
           search: productSearch || undefined,
           category: productCategoryFilter || undefined,
           stock_status: productStockFilter || undefined,
+          is_active: true,
         });
         setProducts(res.results);
         setProductCount(res.count);
@@ -439,15 +443,22 @@ export function AdminOverviewPage() {
     setConfirmDialog({
       title: 'Delete Product',
       message: `Are you sure you want to delete "${p.name}"? This action cannot be undone.`,
+      confirmLabel: 'Delete Product',
+      isDanger: true,
       onConfirm: async () => {
         try {
-          await adminApi.deleteProduct(p.id);
-          setToast({ kind: 'success', message: `Product "${p.name}" removed.` });
-          void loadProducts(productPage);
+          const res = await adminApi.deleteProduct(p.id);
+          setToast({ kind: 'success', message: res.message || `Product "${p.name}" removed.` });
+          setConfirmDialog(null);
+          const targetPage = products.length === 1 && productPage > 1 ? productPage - 1 : productPage;
+          await loadProducts(targetPage);
           void loadDashboard();
-        } catch (err) {
-          setToast({ kind: 'danger', message: isApiError(err) ? err.message : 'Could not delete product.' });
-        } finally {
+        } catch (err: unknown) {
+          const errMsg =
+            (err as any)?.response?.data?.error?.message ||
+            (err as any)?.message ||
+            'Could not delete product. Please try again.';
+          setToast({ kind: 'danger', message: errMsg });
           setConfirmDialog(null);
         }
       },
@@ -871,11 +882,17 @@ export function AdminOverviewPage() {
 
       {/* Confirmation Modal */}
       {confirmDialog && (
-        <div className="vendor-modal-backdrop" onClick={() => setConfirmDialog(null)}>
+        <div className="vendor-modal-backdrop" onClick={() => !isConfirmingAction && setConfirmDialog(null)}>
           <div className="vendor-modal" style={{ maxWidth: '440px' }} onClick={(e) => e.stopPropagation()}>
             <div className="vendor-modal-header">
               <h3 className="vendor-modal-title" style={{ fontSize: '1.15rem' }}>{confirmDialog.title}</h3>
-              <button type="button" className="vendor-modal-close" onClick={() => setConfirmDialog(null)}>
+              <button
+                type="button"
+                className="vendor-modal-close"
+                onClick={() => setConfirmDialog(null)}
+                disabled={isConfirmingAction}
+                aria-label="Close"
+              >
                 <i className="fas fa-times" />
               </button>
             </div>
@@ -883,15 +900,37 @@ export function AdminOverviewPage() {
               <p style={{ margin: 0, color: '#5C4A42', lineHeight: 1.6 }}>{confirmDialog.message}</p>
             </div>
             <div className="vendor-modal-footer">
-              <button type="button" className="btn btn-secondary" onClick={() => setConfirmDialog(null)}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setConfirmDialog(null)}
+                disabled={isConfirmingAction}
+              >
                 Cancel
               </button>
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={confirmDialog.onConfirm}
+                style={confirmDialog.isDanger ? { backgroundColor: '#DC2626', borderColor: '#DC2626', color: '#FFFFFF' } : undefined}
+                disabled={isConfirmingAction}
+                onClick={async () => {
+                  if (isConfirmingAction) return;
+                  setIsConfirmingAction(true);
+                  try {
+                    await confirmDialog.onConfirm();
+                  } finally {
+                    setIsConfirmingAction(false);
+                  }
+                }}
               >
-                Confirm
+                {isConfirmingAction ? (
+                  <>
+                    <i className="fas fa-spinner fa-spin" style={{ marginRight: '0.4rem' }} />
+                    Deleting...
+                  </>
+                ) : (
+                  confirmDialog.confirmLabel || 'Confirm'
+                )}
               </button>
             </div>
           </div>

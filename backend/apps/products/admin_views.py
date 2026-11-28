@@ -25,7 +25,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsStaffOrAdmin
-from apps.cart.models import Coupon, DiscountType
+from apps.cart.models import CartItem, Coupon, DiscountType
 from apps.categories.models import Category
 from apps.orders.models import Order
 from apps.products.models import Product, ProductImage, ProductSpecification
@@ -99,7 +99,13 @@ class AdminProductListCreateView(APIView):
         # Active filter
         is_active = request.query_params.get('is_active')
         if is_active is not None and is_active != '':
-            qs = qs.filter(is_active=is_active.lower() in ('true', '1'))
+            if is_active.lower() in ('all', '*'):
+                pass  # Caller explicitly requested all products (both active and inactive)
+            else:
+                qs = qs.filter(is_active=is_active.lower() in ('true', '1'))
+        else:
+            # Default to active products only so deleted/archived products are excluded from normal vendor listing
+            qs = qs.filter(is_active=True)
 
         # Sort order
         ordering = request.query_params.get('ordering', '-created_at')
@@ -437,12 +443,19 @@ class AdminProductDetailView(APIView):
         if not product:
             return Response({'error': {'message': 'Product not found.'}}, status=status.HTTP_404_NOT_FOUND)
 
-        # Soft delete by marking inactive to preserve historical order items
+        # Soft delete by marking inactive and unavailable to preserve historical order items
         product.is_active = False
         product.is_available = False
         product.save(update_fields=['is_active', 'is_available'])
 
-        return Response({'message': f'Product "{product.name}" deactivated successfully.'}, status=status.HTTP_200_OK)
+        # Clean up any active cart items referencing this deleted product
+        CartItem.objects.filter(product=product).delete()
+
+        return Response({
+            'success': True,
+            'message': f'Product "{product.name}" deleted successfully.',
+            'product_id': str(product.id),
+        }, status=status.HTTP_200_OK)
 
 
 class AdminBulkProductUploadView(APIView):

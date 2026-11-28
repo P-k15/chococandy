@@ -71,7 +71,7 @@ class AdminOverviewView(APIView):
                 'catalog': {
                     'total_categories': Category.objects.count(),
                     'active_categories': Category.objects.filter(is_active=True).count(),
-                    'total_products': Product.objects.count(),
+                    'total_products': Product.objects.filter(is_active=True).count(),
                     'active_products': Product.objects.filter(is_active=True).count(),
                     'available_products': Product.objects.filter(
                         is_active=True,

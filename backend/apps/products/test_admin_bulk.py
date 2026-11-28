@@ -466,4 +466,139 @@ class AdminProductBulkTests(TestCase):
         self.assertTrue(saved_key.endswith('.png'))
         self.assertNotIn('/assets/', data['matched'][0]['image_url'])
 
+    def test_product_deletion_workflow_and_vendor_list_exclusion(self) -> None:
+        self.client.force_authenticate(user=self.staff_user)
+
+        # 1. Create a test product
+        test_prod = Product.objects.create(
+            name='Blueberry Bliss Truffles',
+            slug='blueberry-bliss-truffles',
+            sku='BERRY-999',
+            category=self.category,
+            price=Decimal('199.00'),
+            stock_quantity=10,
+            is_available=True,
+            is_active=True,
+        )
+
+        # 2. Verify it appears in the vendor product list
+        vendor_resp_before = self.client.get('/api/admin/products/')
+        self.assertEqual(vendor_resp_before.status_code, status.HTTP_200_OK)
+        count_before = vendor_resp_before.json()['count']
+        ids_before = [p['id'] for p in vendor_resp_before.json()['results']]
+        self.assertIn(str(test_prod.id), ids_before)
+
+        # 3. Verify it appears in the public storefront listing
+        storefront_resp_before = self.client.get('/api/products/')
+        self.assertEqual(storefront_resp_before.status_code, status.HTTP_200_OK)
+        sf_slugs_before = [p['slug'] for p in storefront_resp_before.json()['results']]
+        self.assertIn('blueberry-bliss-truffles', sf_slugs_before)
+
+        # 4. Perform deletion
+        del_resp = self.client.delete(f'/api/admin/products/{test_prod.id}/')
+        self.assertEqual(del_resp.status_code, status.HTTP_200_OK)
+        self.assertTrue(del_resp.json().get('success'))
+        self.assertIn('deleted successfully', del_resp.json().get('message', '').lower())
+
+        # 5. Verify the product disappears from the vendor product list
+        vendor_resp_after = self.client.get('/api/admin/products/')
+        self.assertEqual(vendor_resp_after.status_code, status.HTTP_200_OK)
+        ids_after = [p['id'] for p in vendor_resp_after.json()['results']]
+        self.assertNotIn(str(test_prod.id), ids_after)
+        self.assertEqual(vendor_resp_after.json()['count'], count_before - 1)
+
+        # 6. Verify page refresh / subsequent query continues to exclude it
+        vendor_refresh = self.client.get('/api/admin/products/?page=1&page_size=15')
+        self.assertEqual(vendor_refresh.status_code, status.HTTP_200_OK)
+        self.assertNotIn(str(test_prod.id), [p['id'] for p in vendor_refresh.json()['results']])
+
+        # 7. Verify it disappears from public storefront
+        storefront_resp_after = self.client.get('/api/products/')
+        self.assertEqual(storefront_resp_after.status_code, status.HTTP_200_OK)
+        sf_slugs_after = [p['slug'] for p in storefront_resp_after.json()['results']]
+        self.assertNotIn('blueberry-bliss-truffles', sf_slugs_after)
+
+        # 8. Verify unrelated active products remain unaffected
+        self.assertIn(str(self.product.id), ids_after)
+        self.assertIn('dark-hazelnut-truffles', sf_slugs_after)
+
+    def test_product_deletion_preserves_historical_orders(self) -> None:
+        from apps.orders.models import Order, OrderItem, OrderStatus
+        from apps.stores.models import Store
+
+        self.client.force_authenticate(user=self.staff_user)
+
+        store = Store.objects.create(
+            name='CHOCOCANDY Test Store',
+            slug='chococandy-test-store',
+            city='Davangere',
+            pincode='577001',
+            is_active=True,
+        )
+
+        ordered_prod = Product.objects.create(
+            name='Royal Praline Box',
+            slug='royal-praline-box',
+            sku='PRAL-ROYAL',
+            category=self.category,
+            price=Decimal('599.00'),
+            stock_quantity=5,
+            is_available=True,
+            is_active=True,
+        )
+
+        order = Order.objects.create(
+            order_number='ORD-HIST-001',
+            user=self.customer,
+            store=store,
+            subtotal=Decimal('599.00'),
+            shipping_charge=Decimal('0.00'),
+            discount_amount=Decimal('0.00'),
+            total_amount=Decimal('599.00'),
+            order_status=OrderStatus.DELIVERED,
+        )
+
+        item = OrderItem.objects.create(
+            order=order,
+            product=ordered_prod,
+            product_name='Royal Praline Box',
+            product_slug='royal-praline-box',
+            product_sku='PRAL-ROYAL',
+            quantity=1,
+            unit_price=Decimal('599.00'),
+            total_price=Decimal('599.00'),
+        )
+
+        # Delete product
+        del_resp = self.client.delete(f'/api/admin/products/{ordered_prod.id}/')
+        self.assertEqual(del_resp.status_code, status.HTTP_200_OK)
+
+        # Verify historical order data is completely preserved
+        order.refresh_from_db()
+        item.refresh_from_db()
+        self.assertEqual(order.subtotal, Decimal('599.00'))
+        self.assertEqual(order.total_amount, Decimal('599.00'))
+        self.assertEqual(item.product_name, 'Royal Praline Box')
+        self.assertEqual(item.product_sku, 'PRAL-ROYAL')
+        self.assertEqual(item.unit_price, Decimal('599.00'))
+        self.assertEqual(item.total_price, Decimal('599.00'))
+
+    def test_product_deletion_security_and_error_handling(self) -> None:
+        nonexistent_id = uuid.uuid4()
+
+        # Unauthenticated deletion fails with 401
+        resp_unauth = self.client.delete(f'/api/admin/products/{self.product.id}/')
+        self.assertEqual(resp_unauth.status_code, status.HTTP_401_UNAUTHORIZED)
+
+        # Customer deletion fails with 403
+        self.client.force_authenticate(user=self.customer)
+        resp_forbidden = self.client.delete(f'/api/admin/products/{self.product.id}/')
+        self.assertEqual(resp_forbidden.status_code, status.HTTP_403_FORBIDDEN)
+
+        # Nonexistent product deletion fails with 404
+        self.client.force_authenticate(user=self.staff_user)
+        resp_notfound = self.client.delete(f'/api/admin/products/{nonexistent_id}/')
+        self.assertEqual(resp_notfound.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertIn('not found', resp_notfound.json()['error']['message'].lower())
+
 

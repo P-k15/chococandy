@@ -84,7 +84,7 @@ export const adminApi = {
     return apiClient.patch(`/admin/products/${encodeURIComponent(id)}/`, payload);
   },
 
-  deleteProduct(id: string): Promise<{ message: string }> {
+  deleteProduct(id: string): Promise<{ success?: boolean; message: string; product_id?: string }> {
     return apiClient.delete(`/admin/products/${encodeURIComponent(id)}/`);
   },
 
