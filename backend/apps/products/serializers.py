@@ -47,24 +47,8 @@ def extract_base_image_stem(url: str) -> str:
 
 
 def storage_file_exists(url: str) -> bool:
-    """Verify local media file actually exists on storage disk to prune orphaned 404 records."""
-    if not url:
-        return False
-    clean = url.strip()
-    storage_path = None
-    if clean.startswith('/media/'):
-        storage_path = clean[len('/media/'):]
-    elif clean.startswith('media/'):
-        storage_path = clean[len('media/'):]
-    elif clean.startswith('products/'):
-        storage_path = clean
-
-    if storage_path:
-        try:
-            return default_storage.exists(storage_path)
-        except Exception:
-            return True
-    return True
+    """Safe check preserving media URLs without pruning ephemeral container paths."""
+    return bool(url and str(url).strip())
 
 
 class ProductImageSerializer(serializers.ModelSerializer):
@@ -127,7 +111,7 @@ class ProductListSerializer(serializers.ModelSerializer):
     def get_primary_image(self, obj: Product) -> dict[str, Any] | None:
         valid_images = [
             img for img in obj.images.all()
-            if is_valid_web_image_url(img.image_url) and storage_file_exists(img.image_url)
+            if is_valid_web_image_url(img.image_url)
         ]
         if not valid_images:
             return None
@@ -154,10 +138,10 @@ class ProductDetailSerializer(ProductListSerializer):
         if not raw_images:
             return []
 
-        # Exclude null, empty, invalid local paths, or missing storage files
+        # Exclude null, empty, or invalid local paths
         valid_images = [
             img for img in raw_images
-            if is_valid_web_image_url(img.image_url) and storage_file_exists(img.image_url)
+            if is_valid_web_image_url(img.image_url)
         ]
         if not valid_images:
             return []

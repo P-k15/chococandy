@@ -37,13 +37,18 @@ export function resolveMediaUrl(
     return raw;
   }
 
-  // 2. Dynamic backend media paths (e.g. /media/products/...)
-  if (raw.startsWith('/media/')) {
+  // 2. Dynamic backend media paths (e.g. /media/products/..., media/..., products/...)
+  if (raw.startsWith('/media/') || raw.startsWith('media/') || raw.startsWith('products/')) {
+    const cleanPath = raw.startsWith('/')
+      ? raw
+      : raw.startsWith('products/')
+        ? `/media/${raw}`
+        : `/${raw}`;
     try {
       const apiOrigin = new URL(getFrontendEnv().apiBaseUrl).origin;
-      return `${apiOrigin}${raw}`;
+      return `${apiOrigin}${cleanPath}`;
     } catch {
-      return `http://127.0.0.1:8000${raw}`;
+      return `http://127.0.0.1:8000${cleanPath}`;
     }
   }
 
@@ -61,12 +66,21 @@ export function resolveMediaUrl(
     if (resolved.startsWith('/assets/')) {
       return resolved;
     }
-    if (resolved.startsWith('/media/')) {
+    if (
+      resolved.startsWith('/media/') ||
+      resolved.startsWith('media/') ||
+      resolved.startsWith('products/')
+    ) {
+      const cleanPath = resolved.startsWith('/')
+        ? resolved
+        : resolved.startsWith('products/')
+          ? `/media/${resolved}`
+          : `/${resolved}`;
       try {
         const apiOrigin = new URL(getFrontendEnv().apiBaseUrl).origin;
-        return `${apiOrigin}${resolved}`;
+        return `${apiOrigin}${cleanPath}`;
       } catch {
-        return `http://127.0.0.1:8000${resolved}`;
+        return `http://127.0.0.1:8000${cleanPath}`;
       }
     }
     if (/^https?:\/\//i.test(resolved)) {
@@ -79,7 +93,7 @@ export function resolveMediaUrl(
     return resolved;
   }
 
-  return null;
+  return raw || null;
 }
 
 export function extractFilenameFromPath(url: string | null | undefined): string {

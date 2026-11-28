@@ -141,7 +141,7 @@ class AdminProductListCreateView(APIView):
         for p in page_obj.object_list:
             valid_imgs = [
                 img for img in p.images.all()
-                if is_valid_web_image_url(img.image_url) and storage_file_exists(img.image_url)
+                if is_valid_web_image_url(img.image_url)
             ]
             primary_img = next((img for img in valid_imgs if img.is_primary), None) or (valid_imgs[0] if valid_imgs else None)
 
@@ -302,7 +302,7 @@ class AdminProductDetailView(APIView):
         raw_images = product.images.all()
         valid_images = [
             img for img in raw_images
-            if is_valid_web_image_url(img.image_url) and storage_file_exists(img.image_url)
+            if is_valid_web_image_url(img.image_url)
         ]
         ordered_images = []
         seen_urls = set()
