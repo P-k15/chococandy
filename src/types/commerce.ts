@@ -519,6 +519,7 @@ export interface ApiAdminBulkImageResult {
     readonly product_name: string;
     readonly sku: string | null;
     readonly image_url: string;
+    readonly resolved_image_url?: string;
     readonly is_primary: boolean;
   }[];
   readonly unmatched?: readonly { readonly file: string; readonly reason: string }[];

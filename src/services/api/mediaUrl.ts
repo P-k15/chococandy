@@ -7,24 +7,14 @@ export function resolveMediaUrl(
   resolvedImageUrl?: string | null,
 ): string | null {
   const raw = typeof imageUrl === 'string' ? imageUrl.trim() : '';
+  const resolved = typeof resolvedImageUrl === 'string' ? resolvedImageUrl.trim() : '';
+
+  // 1. Static template assets bundled with the frontend (e.g. /assets/images/...)
   if (raw.startsWith('/assets/')) {
     return raw;
   }
-  if (raw && /^https?:\/\//i.test(raw)) {
-    const assetIdx = raw.indexOf('/assets/');
-    if (assetIdx !== -1) {
-      return raw.slice(assetIdx);
-    }
-    return raw;
-  }
-  const resolved = typeof resolvedImageUrl === 'string' ? resolvedImageUrl.trim() : '';
-  if (resolved) {
-    const assetIdx = resolved.indexOf('/assets/');
-    if (assetIdx !== -1) {
-      return resolved.slice(assetIdx);
-    }
-    return resolved;
-  }
+
+  // 2. Dynamic backend media paths (e.g. /media/products/...)
   if (raw.startsWith('/media/')) {
     try {
       const apiOrigin = new URL(getFrontendEnv().apiBaseUrl).origin;
@@ -33,6 +23,39 @@ export function resolveMediaUrl(
       return `http://127.0.0.1:8000${raw}`;
     }
   }
+
+  // 3. Absolute URL (Cloudflare R2, persistent CDN, or absolute backend URL)
+  if (raw && /^https?:\/\//i.test(raw)) {
+    const assetIdx = raw.indexOf('/assets/');
+    if (assetIdx !== -1) {
+      return raw.slice(assetIdx);
+    }
+    return raw;
+  }
+
+  // 4. Fallback to resolvedImageUrl if imageUrl is empty
+  if (resolved) {
+    if (resolved.startsWith('/assets/')) {
+      return resolved;
+    }
+    if (resolved.startsWith('/media/')) {
+      try {
+        const apiOrigin = new URL(getFrontendEnv().apiBaseUrl).origin;
+        return `${apiOrigin}${resolved}`;
+      } catch {
+        return `http://127.0.0.1:8000${resolved}`;
+      }
+    }
+    if (/^https?:\/\//i.test(resolved)) {
+      const assetIdx = resolved.indexOf('/assets/');
+      if (assetIdx !== -1) {
+        return resolved.slice(assetIdx);
+      }
+      return resolved;
+    }
+    return resolved;
+  }
+
   return raw || null;
 }
 

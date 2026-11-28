@@ -1014,11 +1014,6 @@ class AdminBulkImageUploadView(APIView):
         if not files:
             return Response({'error': {'message': 'No image files were provided.'}}, status=status.HTTP_400_BAD_REQUEST)
 
-        use_local_fs = isinstance(default_storage, FileSystemStorage)
-        upload_dir = (Path(settings.MEDIA_ROOT) / 'images' / 'products').resolve() if use_local_fs else None
-        if upload_dir is not None:
-            upload_dir.mkdir(parents=True, exist_ok=True)
-
         matched: list[dict[str, Any]] = []
         unmatched: list[dict[str, Any]] = []
         rejected: list[dict[str, Any]] = []
@@ -1052,30 +1047,28 @@ class AdminBulkImageUploadView(APIView):
                 # Generate server-controlled safe filename inside configured storage
                 safe_slug = slugify(product.slug)[:120] or 'product'
                 clean_filename = f'{safe_slug}_{uuid.uuid4().hex[:8]}{ext}'
+                storage_path = f'products/{clean_filename}'
 
-                if use_local_fs and upload_dir is not None:
-                    dest_path = (upload_dir / clean_filename).resolve()
-                    if not dest_path.is_relative_to(upload_dir):
-                        rejected.append({
-                            'file': safe_name,
-                            'reason': 'Unsafe destination path rejected.',
-                        })
-                        continue
+                saved_name = default_storage.save(
+                    storage_path,
+                    ContentFile(raw_bytes),
+                )
+                served_url = default_storage.url(saved_name)
 
-                    with open(dest_path, 'wb') as destination:
-                        destination.write(raw_bytes)
+                # Determine if this image should be the primary image.
+                # Files matching SKU/slug without '_' suffix are treated as primary product images.
+                # Files with '_' suffix are treated as gallery secondary images if a primary image already exists.
+                is_gallery_secondary = '_' in stem and product.images.filter(is_primary=True).exists()
 
-                    served_url = f"/assets/images/products/{clean_filename}"
+                if not is_gallery_secondary:
+                    # Demote existing primary images and bump display order so new image becomes primary at order 0
+                    product.images.filter(is_primary=True).update(is_primary=False)
+                    product.images.all().update(display_order=models.F('display_order') + 1)
+                    is_primary = True
+                    order_num = 0
                 else:
-                    saved_name = default_storage.save(
-                        f'products/{clean_filename}',
-                        ContentFile(raw_bytes),
-                    )
-                    served_url = default_storage.url(saved_name)
-
-                # Determine if primary
-                is_primary = not product.images.filter(is_primary=True).exists()
-                order_num = product.images.count()
+                    is_primary = False
+                    order_num = product.images.count()
 
                 ProductImage.objects.create(
                     product=product,
@@ -1091,6 +1084,7 @@ class AdminBulkImageUploadView(APIView):
                     'product_name': product.name,
                     'sku': product.sku,
                     'image_url': served_url,
+                    'resolved_image_url': resolve_media_url(request, served_url),
                     'is_primary': is_primary,
                 })
             else:
@@ -1481,22 +1475,8 @@ class AdminCategoryImageUploadView(APIView):
             return Response({'error': {'message': validation_error or 'Invalid image file.'}}, status=status.HTTP_400_BAD_REQUEST)
 
         clean_filename = f"category_{uuid.uuid4().hex[:12]}{ext}"
-        use_local_fs = isinstance(default_storage, FileSystemStorage)
-        upload_dir = (Path(settings.MEDIA_ROOT) / 'images' / 'categories').resolve() if use_local_fs else None
-
-        if use_local_fs and upload_dir is not None:
-            upload_dir.mkdir(parents=True, exist_ok=True)
-            dest_path = (upload_dir / clean_filename).resolve()
-            if not dest_path.is_relative_to(upload_dir):
-                return Response({'error': {'message': 'Unsafe destination path rejected.'}}, status=status.HTTP_400_BAD_REQUEST)
-
-            with open(dest_path, 'wb') as destination:
-                destination.write(raw_bytes)
-
-            served_url = f"/assets/images/categories/{clean_filename}"
-        else:
-            saved_name = default_storage.save(f'categories/{clean_filename}', ContentFile(raw_bytes))
-            served_url = default_storage.url(saved_name)
+        saved_name = default_storage.save(f'categories/{clean_filename}', ContentFile(raw_bytes))
+        served_url = default_storage.url(saved_name)
 
         return Response({
             'success': True,

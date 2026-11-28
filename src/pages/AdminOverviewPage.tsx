@@ -2123,22 +2123,125 @@ export function AdminOverviewPage() {
               )}
 
               {bulkImageResult && (
-                <div style={{ background: '#FAF5F0', padding: '1rem', borderRadius: '10px', display: 'grid', gap: '0.5rem' }}>
-                  <div>
-                    <strong>Results:</strong> Matched {bulkImageResult.matched_count} image(s). Unmatched:{' '}
-                    {bulkImageResult.unmatched_count} file(s).
-                    {(bulkImageResult.rejected_count ?? 0) > 0
-                      ? ` Rejected: ${bulkImageResult.rejected_count} invalid file(s).`
-                      : ''}
+                <div style={{ background: '#FAF5F0', padding: '1.25rem', borderRadius: '10px', display: 'grid', gap: '1rem', border: '1px solid #EAD8C7' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    <div style={{ fontSize: '0.95rem' }}>
+                      <strong style={{ color: '#2D1B36' }}>Upload Summary:</strong> Matched{' '}
+                      <span style={{ color: '#15803D', fontWeight: 600 }}>{bulkImageResult.matched_count}</span> image(s). Unmatched:{' '}
+                      <span style={{ color: bulkImageResult.unmatched_count > 0 ? '#B45309' : '#6B7280', fontWeight: 600 }}>{bulkImageResult.unmatched_count}</span> file(s).
+                      {(bulkImageResult.rejected_count ?? 0) > 0 ? (
+                        <>
+                          {' '}Rejected:{' '}
+                          <span style={{ color: '#DC2626', fontWeight: 600 }}>{bulkImageResult.rejected_count}</span> invalid file(s).
+                        </>
+                      ) : null}
+                    </div>
                   </div>
+
+                  {/* Matched Images Preview Grid */}
+                  {bulkImageResult.matched && bulkImageResult.matched.length > 0 && (
+                    <div style={{ display: 'grid', gap: '0.5rem' }}>
+                      <strong style={{ fontSize: '0.9rem', color: '#4B384C' }}>Matched Product Images ({bulkImageResult.matched.length}):</strong>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))',
+                          gap: '0.85rem',
+                          maxHeight: '360px',
+                          overflowY: 'auto',
+                          padding: '0.5rem',
+                          background: '#FFF',
+                          borderRadius: '8px',
+                          border: '1px solid #E5D5C5',
+                        }}
+                      >
+                        {bulkImageResult.matched.map((item, idx) => {
+                          const resolvedSrc = resolveMediaUrl(item.image_url, item.resolved_image_url);
+                          return (
+                            <div
+                              key={`${item.product_id}-${idx}`}
+                              style={{
+                                border: '1px solid #F0E6DD',
+                                borderRadius: '8px',
+                                padding: '0.65rem',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: '0.4rem',
+                                background: '#FDFCFA',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: '100%',
+                                  height: '110px',
+                                  borderRadius: '6px',
+                                  overflow: 'hidden',
+                                  background: '#F5ECE3',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <AssetImage
+                                  localPath={resolvedSrc}
+                                  alt={item.product_name}
+                                  className="vendor-order-product-img"
+                                  style={{ maxHeight: '100%', maxWidth: '100%', objectFit: 'contain' }}
+                                  fallbackLabel="Image loading"
+                                  fallbackIconClass="fas fa-image"
+                                />
+                              </div>
+                              <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#2D1B36', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {item.product_name}
+                              </div>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', color: '#6B7280' }}>
+                                <span>SKU: {item.sku || 'N/A'}</span>
+                                {item.is_primary ? (
+                                  <span style={{ background: '#DCFCE7', color: '#166534', padding: '0.15rem 0.4rem', borderRadius: '4px', fontWeight: 600 }}>
+                                    Primary
+                                  </span>
+                                ) : (
+                                  <span style={{ background: '#F3F4F6', color: '#4B5563', padding: '0.15rem 0.4rem', borderRadius: '4px' }}>
+                                    Gallery
+                                  </span>
+                                )}
+                              </div>
+                              <div style={{ fontSize: '0.72rem', color: '#9CA3AF', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.file}>
+                                {item.file}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Unmatched Files */}
+                  {bulkImageResult.unmatched && bulkImageResult.unmatched.length > 0 && (
+                    <div style={{ background: '#FEF3C7', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #FDE68A' }}>
+                      <strong style={{ fontSize: '0.85rem', color: '#92400E' }}>Unmatched Files ({bulkImageResult.unmatched.length}):</strong>
+                      <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.25rem', color: '#B45309', fontSize: '0.8rem' }}>
+                        {bulkImageResult.unmatched.map((item, idx) => (
+                          <li key={`${item.file}-${idx}`}>
+                            <strong>{item.file}:</strong> {item.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Rejected Files */}
                   {bulkImageResult.rejected && bulkImageResult.rejected.length > 0 && (
-                    <ul style={{ margin: 0, paddingLeft: '1.25rem', color: '#B91C1C', fontSize: '0.85rem' }}>
-                      {bulkImageResult.rejected.map((item, idx) => (
-                        <li key={`${item.file}-${idx}`}>
-                          <strong>{item.file}:</strong> {item.reason}
-                        </li>
-                      ))}
-                    </ul>
+                    <div style={{ background: '#FEE2E2', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid #FECACA' }}>
+                      <strong style={{ fontSize: '0.85rem', color: '#991B1B' }}>Rejected Invalid Files ({bulkImageResult.rejected.length}):</strong>
+                      <ul style={{ margin: '0.35rem 0 0', paddingLeft: '1.25rem', color: '#B91C1C', fontSize: '0.8rem' }}>
+                        {bulkImageResult.rejected.map((item, idx) => (
+                          <li key={`${item.file}-${idx}`}>
+                            <strong>{item.file}:</strong> {item.reason}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   )}
                 </div>
               )}

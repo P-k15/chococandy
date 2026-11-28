@@ -3,6 +3,7 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import include, path, re_path
+from django.views.static import serve
 
 from apps.products.admin_views import (
     AdminBulkImageUploadView,
@@ -26,6 +27,10 @@ from .api_views import ApiNotFoundView, ApiRootView, HealthCheckView
 admin.site.site_header = 'CHOCOCANDY Administration'
 admin.site.site_title = 'CHOCOCANDY Admin Portal'
 admin.site.index_title = 'Welcome to the CHOCOCANDY Operations Console'
+
+def serve_media(request, path):
+    return serve(request, path, document_root=settings.MEDIA_ROOT)
+
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -64,6 +69,7 @@ urlpatterns = [
     path('api/admin/store-settings/', AdminStoreSettingsView.as_view(), name='admin-store-settings'),
     path('api/admin/store-settings/pincodes/', AdminStorePincodeView.as_view(), name='admin-store-pincodes-add'),
     path('api/admin/store-settings/pincodes/<str:pincode>/', AdminStorePincodeView.as_view(), name='admin-store-pincodes-delete'),
+    re_path(r'^media/(?P<path>.*)$', serve_media, name='media-serve'),
     re_path(r'^api/.+/$', ApiNotFoundView.as_view(), name='api-not-found'),
 ]
 

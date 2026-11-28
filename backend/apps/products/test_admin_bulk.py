@@ -263,8 +263,105 @@ class AdminProductBulkTests(TestCase):
 
                 img = ProductImage.objects.filter(product=self.product).first()
                 self.assertIsNotNone(img)
-                self.assertTrue(img.image_url.startswith('/assets/images/products/'))
+                self.assertTrue(img.image_url.startswith('/media/products/'))
                 self.assertTrue(img.is_primary)
+                self.assertTrue(data['matched'][0]['resolved_image_url'].startswith('http://testserver/media/products/'))
+
+                # Verify image can be fetched via Django media routing
+                from django.test import RequestFactory
+                from config.urls import serve_media
+                rf = RequestFactory()
+                media_path = img.image_url.removeprefix('/media/')
+                fetch_resp = serve_media(rf.get(img.image_url), media_path)
+                try:
+                    self.assertEqual(fetch_resp.status_code, status.HTTP_200_OK)
+                    self.assertEqual(fetch_resp['Content-Type'], 'image/jpeg')
+                finally:
+                    if hasattr(fetch_resp, 'file_to_stream') and fetch_resp.file_to_stream:
+                        fetch_resp.file_to_stream.close()
+
+    def test_bulk_image_upload_demotes_old_primary_and_promotes_new(self) -> None:
+        self.client.force_authenticate(user=self.staff_user)
+
+        # 1. Existing product with seed primary image
+        old_primary = ProductImage.objects.create(
+            product=self.product,
+            image_url='/assets/images/products/seed-old.jpg',
+            is_primary=True,
+            display_order=0,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                new_img = SimpleUploadedFile(
+                    'TRUF-001.jpg',
+                    self._make_valid_image_bytes('JPEG'),
+                    content_type='image/jpeg',
+                )
+                resp = self.client.post('/api/admin/products/bulk-images/', {'images': [new_img]}, format='multipart')
+                self.assertEqual(resp.status_code, status.HTTP_200_OK)
+                data = resp.json()
+                self.assertEqual(data['matched_count'], 1)
+                self.assertTrue(data['matched'][0]['is_primary'])
+
+                # 2. Verify database records
+                old_primary.refresh_from_db()
+                self.assertFalse(old_primary.is_primary)
+                self.assertEqual(old_primary.display_order, 1)
+
+                new_primary = ProductImage.objects.filter(product=self.product, is_primary=True).first()
+                self.assertIsNotNone(new_primary)
+                self.assertEqual(new_primary.display_order, 0)
+                self.assertTrue(new_primary.image_url.startswith('/media/products/'))
+
+                # 3. Verify public product detail returns the new image as primary_image
+                detail_resp = self.client.get(f'/api/products/{self.product.slug}/')
+                self.assertEqual(detail_resp.status_code, status.HTTP_200_OK)
+                primary_payload = detail_resp.json()['primary_image']
+                self.assertEqual(primary_payload['image_url'], new_primary.image_url)
+                self.assertTrue(primary_payload['is_primary'])
+
+                # 4. Verify admin list returns the new primary image
+                admin_resp = self.client.get(f'/api/admin/products/?search={self.product.sku}')
+                self.assertEqual(admin_resp.status_code, status.HTTP_200_OK)
+                admin_results = admin_resp.json()['results']
+                self.assertEqual(len(admin_results), 1)
+                self.assertEqual(admin_results[0]['image_url'], new_primary.image_url)
+
+    def test_bulk_image_upload_secondary_image_with_underscore(self) -> None:
+        self.client.force_authenticate(user=self.staff_user)
+
+        # Existing product with primary image
+        existing_primary = ProductImage.objects.create(
+            product=self.product,
+            image_url='/media/products/existing-main.jpg',
+            is_primary=True,
+            display_order=0,
+        )
+
+        with tempfile.TemporaryDirectory() as tmp_media:
+            with override_settings(MEDIA_ROOT=tmp_media):
+                sec_img = SimpleUploadedFile(
+                    'TRUF-001_2.png',
+                    self._make_valid_image_bytes('PNG'),
+                    content_type='image/png',
+                )
+                resp = self.client.post('/api/admin/products/bulk-images/', {'images': [sec_img]}, format='multipart')
+                self.assertEqual(resp.status_code, status.HTTP_200_OK)
+                data = resp.json()
+                self.assertEqual(data['matched_count'], 1)
+                self.assertFalse(data['matched'][0]['is_primary'])
+
+                # Primary remains unchanged
+                existing_primary.refresh_from_db()
+                self.assertTrue(existing_primary.is_primary)
+                self.assertEqual(existing_primary.display_order, 0)
+
+                # Secondary was added
+                sec_record = ProductImage.objects.filter(product=self.product, is_primary=False).first()
+                self.assertIsNotNone(sec_record)
+                self.assertTrue(sec_record.image_url.startswith('/media/products/'))
+                self.assertEqual(sec_record.display_order, 1)
 
     def test_bulk_image_upload_rejects_invalid_extensions_and_mime_types(self) -> None:
         self.client.force_authenticate(user=self.staff_user)

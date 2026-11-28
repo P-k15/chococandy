@@ -241,7 +241,7 @@ class ProductionSettingsSecurityTests(SimpleTestCase):
                 'CORS_ALLOWED_ORIGINS': 'https://chococandy.pages.dev',
                 'FRONTEND_URL': 'https://chococandy.pages.dev',
             },
-            remove_keys=('DATABASE_NAME', 'DATABASE_USER', 'DATABASE_PASSWORD', 'DATABASE_HOST', 'DATABASE_PORT', 'DATABASE_SSLMODE'),
+            remove_keys=('DATABASE_NAME', 'DATABASE_USER', 'DATABASE_PASSWORD', 'DATABASE_HOST', 'DATABASE_PORT', 'DATABASE_SSLMODE', 'RAZORPAY_MODE'),
         )
         self.assertEqual(code, 0, f'Unexpected failure: {stderr}')
         import json
