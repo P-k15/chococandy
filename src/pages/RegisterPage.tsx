@@ -277,7 +277,10 @@ export function RegisterPage() {
 
             <div className="auth-links">
               <span>
-                Already have an account? <Link to={ROUTES.LOGIN}>Login</Link>
+                Already have an account?{' '}
+                <Link to={ROUTES.LOGIN} className="auth-link-signin">
+                  Sign In
+                </Link>
               </span>
             </div>
           </div>

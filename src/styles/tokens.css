@@ -91,6 +91,8 @@
   --gradient-announcement: linear-gradient(90deg, #2A084E 0%, #5A1699 50%, #2A084E 100%);
   --gradient-brand: linear-gradient(135deg, #6B1BB5 0%, #FF6584 100%);
   --gradient-pearl-pink: linear-gradient(180deg, #FF7B98 0%, #FF4D73 100%);
+  --gradient-amber-purple: linear-gradient(135deg, #FFD700 0%, #E5A93C 25%, #6B1BB5 75%, #3E0E6D 100%);
+  --gradient-amber-purple-hover: linear-gradient(135deg, #FFF8D6 0%, #FFD700 25%, #7B2CBF 75%, #2A084E 100%);
 
   /* Rich Metallic & Glow Shadows */
   --shadow-sm: 0 2px 8px rgba(42, 8, 78, 0.05);

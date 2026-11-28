@@ -512,7 +512,10 @@ export function LoginPage() {
               Forgot Password?
             </Link>
             <span>
-              Don&apos;t have an account? <Link to={ROUTES.REGISTER}>Register</Link>
+              Don&apos;t have an account?{' '}
+              <Link to={ROUTES.REGISTER} className="auth-link-register">
+                Register
+              </Link>
             </span>
           </div>
         </div>
