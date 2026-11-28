@@ -107,16 +107,42 @@ export function HomePage() {
       <section className="festive-hero-stage" aria-label="Festive Celebrations Hero Banner">
         <div className="festive-hero-content-container">
           <div className="festive-hero-text-col">
-            <div className="festive-hero-eyebrow">
-              <i className="fas fa-sparkles" aria-hidden="true" />
-              <span>✨ Premium Celebrations &amp; Party Supplies ✨</span>
-            </div>
+            {/* Prominent Welcoming Headline */}
             <h1 className="festive-hero-heading">
-              Everything You Need for an <span className="festive-text-gold">Unforgettable</span> Celebration
+              <span className="festive-hero-welcome-wrap">
+                <span className="festive-hero-emoji" aria-hidden="true">🎉</span>{' '}
+                <span className="festive-text-gold">Namaste Davangere!</span>{' '}
+                <span className="festive-hero-heart" aria-hidden="true">❤️</span>
+              </span>
             </h1>
-            <p className="festive-hero-lead">
-              Glossy 3D metallic balloons, bespoke party decorations, celebration confectionery, and luxury private hall bookings crafted to make every moment sparkle.
-            </p>
+
+            {/* High-Emphasis Free Doorstep Delivery Card */}
+            <div className="festive-hero-delivery-card" role="region" aria-label="Free Delivery Offer">
+              <div className="festive-hero-delivery-banner">
+                <span className="festive-hero-truck" aria-hidden="true">🚚</span>
+                <span className="festive-hero-delivery-title">ENJOY FREE DOORSTEP DELIVERY!</span>
+              </div>
+              <p className="festive-hero-delivery-subtext">
+                Shop for <strong className="festive-highlight-amount">₹399 or more</strong> and get your order delivered <strong className="festive-highlight-free">FREE</strong> to your doorstep!
+              </p>
+            </div>
+
+            {/* Shopping Motto & Local Store Banner */}
+            <div className="festive-hero-promo-details">
+              <p className="festive-hero-motto">
+                <span aria-hidden="true">🛍️</span> Shop More. Save More. Celebrate More!
+              </p>
+              <p className="festive-hero-store-badge">
+                Only at Chococandy Davangere! <span aria-hidden="true">🎈</span>
+              </p>
+            </div>
+
+            {/* Elegant Closing Brand Tagline */}
+            <blockquote className="festive-hero-tagline">
+              &ldquo;Premium Quality. Unbeatable Prices. Namma Davangere&rsquo;s Own Celebration Store!&rdquo;
+            </blockquote>
+
+            {/* Preserved Action Buttons */}
             <div className="festive-hero-cta-group">
               <Link to={ROUTES.PRODUCTS} className="btn btn-gold festive-hero-btn-primary">
                 <i className="fas fa-shopping-bag" aria-hidden="true" />
