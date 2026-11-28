@@ -533,7 +533,15 @@ export interface ApiAdminCategory {
   readonly slug: string;
   readonly is_active: boolean;
   readonly product_count: number;
+  readonly child_count?: number;
   readonly display_order?: number;
+  readonly description?: string | null;
+  readonly image_url?: string | null;
+  readonly resolved_image_url?: string | null;
+  readonly parent_id?: number | null;
+  readonly parent_name?: string | null;
+  readonly created_at?: string | null;
+  readonly updated_at?: string | null;
 }
 
 export interface ApiAdminCustomer {

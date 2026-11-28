@@ -81,9 +81,31 @@ export function AdminOverviewPage() {
   const [productCategoryFilter, setProductCategoryFilter] = useState('');
   const [productStockFilter, setProductStockFilter] = useState('');
 
-  // Categories Data
+  // Categories Data & Management State
   const [categories, setCategories] = useState<readonly ApiAdminCategory[]>([]);
-  const [newCategoryName, setNewCategoryName] = useState('');
+  const [categorySearch, setCategorySearch] = useState('');
+  const [categoryStatusFilter, setCategoryStatusFilter] = useState<'all' | 'active' | 'inactive'>('all');
+  const [isCategoryLoading, setIsCategoryLoading] = useState(false);
+
+  // Category Add / Edit Modal State
+  const [editingCategory, setEditingCategory] = useState<ApiAdminCategory | null | 'new'>(null);
+  const [categoryFormName, setCategoryFormName] = useState('');
+  const [categoryFormSlug, setCategoryFormSlug] = useState('');
+  const [categoryFormDescription, setCategoryFormDescription] = useState('');
+  const [categoryFormImageUrl, setCategoryFormImageUrl] = useState('');
+  const [categoryFormDisplayOrder, setCategoryFormDisplayOrder] = useState('0');
+  const [categoryFormIsActive, setCategoryFormIsActive] = useState(true);
+  const [categoryFormParentId, setCategoryFormParentId] = useState<number | ''>('');
+  const [categoryImageFile, setCategoryImageFile] = useState<File | null>(null);
+  const [categoryImagePreview, setCategoryImagePreview] = useState<string | null>(null);
+  const [isSavingCategory, setIsSavingCategory] = useState(false);
+  const [categoryFormError, setCategoryFormError] = useState<string | null>(null);
+
+  // Category Delete & Reassign State
+  const [deletingCategory, setDeletingCategory] = useState<ApiAdminCategory | null>(null);
+  const [reassignTargetId, setReassignTargetId] = useState<number | ''>('');
+  const [isDeletingCategory, setIsDeletingCategory] = useState(false);
+  const [isReassigningProducts, setIsReassigningProducts] = useState(false);
 
   // Orders Data
   const [orders, setOrders] = useState<readonly ApiOrderDetail[]>([]);
@@ -650,6 +672,166 @@ export function AdminOverviewPage() {
     }
   };
 
+  // --- Category Management Handlers ---
+  const loadCategories = useCallback(async () => {
+    setIsCategoryLoading(true);
+    try {
+      const res = await adminApi.listCategories();
+      setCategories(Array.isArray(res?.results) ? res.results : []);
+    } catch {
+      setToast({ kind: 'danger', message: 'Failed to reload categories.' });
+    } finally {
+      setIsCategoryLoading(false);
+    }
+  }, []);
+
+  const openAddCategoryModal = () => {
+    setCategoryFormName('');
+    setCategoryFormSlug('');
+    setCategoryFormDescription('');
+    setCategoryFormImageUrl('');
+    setCategoryFormDisplayOrder(String(categories.length + 1));
+    setCategoryFormIsActive(true);
+    setCategoryFormParentId('');
+    setCategoryImageFile(null);
+    setCategoryImagePreview(null);
+    setCategoryFormError(null);
+    setEditingCategory('new');
+  };
+
+  const openEditCategoryModal = (cat: ApiAdminCategory) => {
+    setCategoryFormName(cat.name);
+    setCategoryFormSlug(cat.slug);
+    setCategoryFormDescription(cat.description || '');
+    setCategoryFormImageUrl(cat.image_url || '');
+    setCategoryFormDisplayOrder(String(cat.display_order ?? 0));
+    setCategoryFormIsActive(cat.is_active);
+    setCategoryFormParentId(cat.parent_id ?? '');
+    setCategoryImageFile(null);
+    setCategoryImagePreview(cat.resolved_image_url || cat.image_url || null);
+    setCategoryFormError(null);
+    setEditingCategory(cat);
+  };
+
+  const handleSaveCategory = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedName = categoryFormName.trim();
+    if (!trimmedName) {
+      setCategoryFormError('Category name is required.');
+      return;
+    }
+    setCategoryFormError(null);
+    setIsSavingCategory(true);
+
+    try {
+      let finalImageUrl = categoryFormImageUrl.trim() || null;
+      if (categoryImageFile) {
+        const uploadRes = await adminApi.uploadCategoryImage(categoryImageFile);
+        finalImageUrl = uploadRes.image_url;
+      }
+
+      const payload = {
+        name: trimmedName,
+        slug: categoryFormSlug.trim() || undefined,
+        description: categoryFormDescription.trim() || undefined,
+        image_url: finalImageUrl,
+        display_order: parseInt(categoryFormDisplayOrder, 10) || 0,
+        is_active: categoryFormIsActive,
+        parent_id: categoryFormParentId !== '' ? Number(categoryFormParentId) : null,
+      };
+
+      if (editingCategory === 'new') {
+        await adminApi.createCategory(payload);
+        setToast({ kind: 'success', message: `Category "${trimmedName}" created successfully!` });
+      } else if (editingCategory && typeof editingCategory === 'object') {
+        await adminApi.updateCategory(editingCategory.id, payload);
+        setToast({ kind: 'success', message: `Category "${trimmedName}" updated successfully!` });
+      }
+
+      setEditingCategory(null);
+      await loadCategories();
+    } catch (err: unknown) {
+      const msg =
+        (err as any)?.response?.data?.error?.message ||
+        (err as any)?.response?.data?.error?.details?.name ||
+        (err as any)?.message ||
+        'Failed to save category.';
+      setCategoryFormError(msg);
+      setToast({ kind: 'danger', message: msg });
+    } finally {
+      setIsSavingCategory(false);
+    }
+  };
+
+  const handleToggleCategoryActive = async (cat: ApiAdminCategory) => {
+    const nextState = !cat.is_active;
+    try {
+      await adminApi.updateCategory(cat.id, { is_active: nextState });
+      setToast({
+        kind: 'success',
+        message: `Category "${cat.name}" is now ${nextState ? 'Active' : 'Inactive'}.`,
+      });
+      await loadCategories();
+    } catch (err: unknown) {
+      const msg = (err as any)?.response?.data?.error?.message || 'Failed to update category status.';
+      setToast({ kind: 'danger', message: msg });
+    }
+  };
+
+  const openDeleteCategoryModal = (cat: ApiAdminCategory) => {
+    setDeletingCategory(cat);
+    const otherCat = categories.find((c) => c.id !== cat.id);
+    setReassignTargetId(otherCat ? otherCat.id : '');
+  };
+
+  const handleDeleteCategory = async () => {
+    if (!deletingCategory) return;
+    setIsDeletingCategory(true);
+    try {
+      await adminApi.deleteCategory(deletingCategory.id);
+      setToast({ kind: 'success', message: `Category "${deletingCategory.name}" deleted successfully.` });
+      setDeletingCategory(null);
+      await loadCategories();
+    } catch (err: unknown) {
+      const errData = (err as any)?.response?.data?.error;
+      const msg = errData?.message || (err as any)?.message || 'Failed to delete category.';
+      setToast({ kind: 'danger', message: msg });
+    } finally {
+      setIsDeletingCategory(false);
+    }
+  };
+
+  const handleReassignProducts = async () => {
+    if (!deletingCategory || !reassignTargetId) return;
+    setIsReassigningProducts(true);
+    try {
+      const res = await adminApi.reassignCategoryProducts(deletingCategory.id, Number(reassignTargetId));
+      setToast({ kind: 'success', message: res.message });
+      setDeletingCategory((prev) => (prev ? { ...prev, product_count: 0 } : null));
+      await loadCategories();
+    } catch (err: unknown) {
+      const msg = (err as any)?.response?.data?.error?.message || 'Failed to reassign products.';
+      setToast({ kind: 'danger', message: msg });
+    } finally {
+      setIsReassigningProducts(false);
+    }
+  };
+
+  const filteredCategories = useMemo(() => {
+    return categories.filter((c) => {
+      if (categoryStatusFilter === 'active' && !c.is_active) return false;
+      if (categoryStatusFilter === 'inactive' && c.is_active) return false;
+      if (categorySearch.trim()) {
+        const query = categorySearch.toLowerCase().trim();
+        const matchesName = c.name.toLowerCase().includes(query);
+        const matchesSlug = c.slug.toLowerCase().includes(query);
+        const matchesDesc = (c.description || '').toLowerCase().includes(query);
+        return matchesName || matchesSlug || matchesDesc;
+      }
+      return true;
+    });
+  }, [categories, categorySearch, categoryStatusFilter]);
+
   const pendingOrdersCount = overview?.orders?.pending_orders ?? 0;
   const lowStockCount = overview?.catalog?.low_stock_products ?? 0;
 
@@ -983,6 +1165,17 @@ export function AdminOverviewPage() {
               >
                 <i className="fas fa-plus" style={{ marginRight: '0.4rem' }} />
                 <span>New Coupon</span>
+              </button>
+            )}
+            {activeTab === 'categories' && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={openAddCategoryModal}
+                style={{ fontSize: '0.88rem', padding: '0.55rem 1rem' }}
+              >
+                <i className="fas fa-plus" style={{ marginRight: '0.4rem' }} />
+                <span>Add Category</span>
               </button>
             )}
           </div>
@@ -1916,71 +2109,280 @@ export function AdminOverviewPage() {
           {/* =================================================================
               TAB 6: CATEGORIES
              ================================================================= */}
+          {/* =================================================================
+              TAB 6: CATEGORIES
+             ================================================================= */}
           {activeTab === 'categories' && (
             <div className="vendor-card">
-              <div className="vendor-card-header">
+              <div className="vendor-card-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem' }}>
                 <div>
                   <h3 className="vendor-card-title">Store Categories ({categories.length})</h3>
-                  <p className="vendor-card-subtitle">Organize your products into easy-to-browse sections</p>
+                  <p className="vendor-card-subtitle">
+                    Organize your celebration items into easy-to-browse sections with full category management
+                  </p>
+                </div>
+                <div style={{ display: 'flex', gap: '0.65rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => void loadCategories()}
+                    disabled={isCategoryLoading}
+                    title="Refresh categories"
+                  >
+                    <i className={`fas fa-sync-alt ${isCategoryLoading ? 'fa-spin' : ''}`} style={{ marginRight: '0.35rem' }} />
+                    <span>Refresh</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={openAddCategoryModal}
+                  >
+                    <i className="fas fa-plus" style={{ marginRight: '0.35rem' }} />
+                    <span>Add Category</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Add Category Form */}
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!newCategoryName.trim()) return;
-                  try {
-                    await adminApi.createCategory(newCategoryName.trim());
-                    setToast({ kind: 'success', message: `Category "${newCategoryName}" added!` });
-                    setNewCategoryName('');
-                    const updated = await adminApi.listCategories();
-                    setCategories(updated.results);
-                  } catch (err) {
-                    setToast({ kind: 'danger', message: 'Failed to create category.' });
-                  }
-                }}
-                style={{ display: 'flex', gap: '0.75rem', maxWidth: '450px' }}
-              >
-                <input
-                  type="text"
-                  className="vendor-input"
-                  placeholder="New category name..."
-                  value={newCategoryName}
-                  onChange={(e) => setNewCategoryName(e.target.value)}
-                />
-                <button type="submit" className="btn btn-primary" style={{ whiteSpace: 'nowrap' }}>
-                  Add Category
-                </button>
-              </form>
+              {/* Search & Filter Bar */}
+              <div className="vendor-filter-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginTop: '0.75rem' }}>
+                <div style={{ display: 'flex', gap: '0.6rem', flex: 1, minWidth: '240px', maxWidth: '420px' }}>
+                  <div style={{ position: 'relative', width: '100%' }}>
+                    <i
+                      className="fas fa-search"
+                      style={{
+                        position: 'absolute',
+                        left: '0.75rem',
+                        top: '50%',
+                        transform: 'translateY(-50%)',
+                        color: 'var(--text-muted, #7E7085)',
+                        fontSize: '0.85rem',
+                      }}
+                    />
+                    <input
+                      type="text"
+                      className="vendor-input"
+                      placeholder="Search categories by name, slug, description..."
+                      style={{ paddingLeft: '2.2rem' }}
+                      value={categorySearch}
+                      onChange={(e) => setCategorySearch(e.target.value)}
+                    />
+                  </div>
+                  {categorySearch && (
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      style={{ padding: '0.4rem 0.65rem' }}
+                      onClick={() => setCategorySearch('')}
+                      title="Clear search"
+                    >
+                      <i className="fas fa-times" />
+                    </button>
+                  )}
+                </div>
 
-              <div className="vendor-table-wrapper">
+                <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.82rem', color: 'var(--text-cocoa-body, #4A3B4E)', fontWeight: 600 }}>Status:</span>
+                  {(['all', 'active', 'inactive'] as const).map((filterOpt) => (
+                    <button
+                      key={filterOpt}
+                      type="button"
+                      className={`btn ${categoryStatusFilter === filterOpt ? 'btn-primary' : 'btn-secondary'}`}
+                      style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem', textTransform: 'capitalize' }}
+                      onClick={() => setCategoryStatusFilter(filterOpt)}
+                    >
+                      {filterOpt === 'all'
+                        ? `All (${categories.length})`
+                        : filterOpt === 'active'
+                          ? `Active (${categories.filter((c) => c.is_active).length})`
+                          : `Inactive (${categories.filter((c) => !c.is_active).length})`}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Category Table */}
+              <div className="vendor-table-wrapper" style={{ marginTop: '1rem' }}>
                 <table className="vendor-table">
                   <thead>
                     <tr>
+                      <th style={{ width: '64px' }}>Image</th>
                       <th>Category Name</th>
                       <th>URL Slug</th>
+                      <th>Description</th>
+                      <th style={{ textAlign: 'center', width: '80px' }}>Order</th>
                       <th>Products</th>
-                      <th>Status</th>
+                      <th style={{ textAlign: 'center', width: '110px' }}>Status</th>
+                      <th style={{ textAlign: 'right', width: '140px' }}>Actions</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {categories.map((c) => (
-                      <tr key={c.id}>
-                        <td>
-                          <strong>{c.name}</strong>
-                        </td>
-                        <td>
-                          <code>{c.slug}</code>
-                        </td>
-                        <td>{c.product_count ?? 0} items</td>
-                        <td>
-                          <span className={`status-pill ${c.is_active ? 'delivered' : 'cancelled'}`}>
-                            {c.is_active ? 'Active' : 'Inactive'}
-                          </span>
+                    {filteredCategories.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} style={{ textAlign: 'center', padding: '3rem 1rem' }}>
+                          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem', color: 'var(--text-muted, #7E7085)' }}>
+                            <i className="fas fa-folder-open" style={{ fontSize: '2.5rem', opacity: 0.5 }} />
+                            <p style={{ margin: 0, fontWeight: 600, fontSize: '1rem' }}>
+                              {categorySearch || categoryStatusFilter !== 'all' ? 'No categories match the filter criteria.' : 'No categories configured yet.'}
+                            </p>
+                            {categorySearch || categoryStatusFilter !== 'all' ? (
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{ fontSize: '0.8rem' }}
+                                onClick={() => {
+                                  setCategorySearch('');
+                                  setCategoryStatusFilter('all');
+                                }}
+                              >
+                                Reset Filters
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="btn btn-primary"
+                                style={{ fontSize: '0.85rem' }}
+                                onClick={openAddCategoryModal}
+                              >
+                                <i className="fas fa-plus" style={{ marginRight: '0.35rem' }} /> Add First Category
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      filteredCategories.map((c) => (
+                        <tr key={c.id}>
+                          <td>
+                            {c.resolved_image_url || c.image_url ? (
+                              <img
+                                src={c.resolved_image_url || c.image_url || ''}
+                                alt={c.name}
+                                style={{
+                                  width: '44px',
+                                  height: '44px',
+                                  objectFit: 'cover',
+                                  borderRadius: '8px',
+                                  border: '1px solid #EFE4D6',
+                                }}
+                                onError={(e) => {
+                                  (e.target as HTMLElement).style.display = 'none';
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: '44px',
+                                  height: '44px',
+                                  borderRadius: '8px',
+                                  background: 'var(--brand-purple-subtle, #FAF4FE)',
+                                  border: '1px solid var(--gold-border, #F3C96A)',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  color: 'var(--brand-purple, #3E0E6D)',
+                                  fontSize: '1rem',
+                                }}
+                              >
+                                <i className="fas fa-shapes" />
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15rem' }}>
+                              <strong style={{ color: 'var(--text-cocoa, #2A084E)', fontSize: '0.94rem' }}>
+                                {c.name}
+                              </strong>
+                              {c.parent_name && (
+                                <span style={{ fontSize: '0.75rem', color: 'var(--text-muted, #7E7085)' }}>
+                                  Subcategory of: <em>{c.parent_name}</em>
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <code style={{ fontSize: '0.82rem', padding: '0.2rem 0.4rem', background: '#F4EBFC', color: '#6B1BB5', borderRadius: '4px' }}>
+                              {c.slug}
+                            </code>
+                          </td>
+                          <td>
+                            <span
+                              style={{
+                                fontSize: '0.82rem',
+                                color: 'var(--text-cocoa-body, #4A3B4E)',
+                                display: '-webkit-box',
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: 'vertical',
+                                overflow: 'hidden',
+                                maxWidth: '240px',
+                              }}
+                              title={c.description || ''}
+                            >
+                              {c.description || '—'}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'center', fontWeight: 600, fontSize: '0.85rem' }}>
+                            {c.display_order ?? 0}
+                          </td>
+                          <td>
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: '0.35rem',
+                                padding: '0.2rem 0.55rem',
+                                borderRadius: '12px',
+                                background: (c.product_count ?? 0) > 0 ? '#E0F2FE' : '#F3F4F6',
+                                color: (c.product_count ?? 0) > 0 ? '#0369A1' : '#6B7280',
+                                fontWeight: 600,
+                                fontSize: '0.78rem',
+                              }}
+                            >
+                              <i className="fas fa-box" />
+                              {c.product_count ?? 0} {c.product_count === 1 ? 'item' : 'items'}
+                            </span>
+                          </td>
+                          <td style={{ textAlign: 'center' }}>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleCategoryActive(c)}
+                              className={`status-pill ${c.is_active ? 'delivered' : 'cancelled'}`}
+                              style={{ cursor: 'pointer', border: 'none', font: 'inherit' }}
+                              title={`Click to ${c.is_active ? 'Deactivate' : 'Activate'}`}
+                            >
+                              <i className={`fas ${c.is_active ? 'fa-check-circle' : 'fa-times-circle'}`} style={{ marginRight: '0.25rem' }} />
+                              {c.is_active ? 'Active' : 'Inactive'}
+                            </button>
+                          </td>
+                          <td style={{ textAlign: 'right' }}>
+                            <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{ padding: '0.35rem 0.6rem', fontSize: '0.8rem' }}
+                                onClick={() => openEditCategoryModal(c)}
+                                title="Edit category"
+                              >
+                                <i className="fas fa-edit" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-secondary"
+                                style={{
+                                  padding: '0.35rem 0.6rem',
+                                  fontSize: '0.8rem',
+                                  color: '#DC2626',
+                                  borderColor: '#FCA5A5',
+                                }}
+                                onClick={() => openDeleteCategoryModal(c)}
+                                title="Delete category"
+                              >
+                                <i className="fas fa-trash-alt" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -3194,6 +3596,424 @@ export function AdminOverviewPage() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL: ADD / EDIT CATEGORY
+         ===================================================================== */}
+      {editingCategory && (
+        <div className="vendor-modal-backdrop" onClick={() => !isSavingCategory && setEditingCategory(null)}>
+          <div className="vendor-modal" style={{ maxWidth: '600px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="vendor-modal-header">
+              <h3 className="vendor-modal-title">
+                {editingCategory === 'new'
+                  ? 'Add New Category'
+                  : `Edit Category: ${typeof editingCategory === 'object' ? editingCategory.name : ''}`}
+              </h3>
+              <button
+                type="button"
+                className="vendor-modal-close"
+                onClick={() => setEditingCategory(null)}
+                disabled={isSavingCategory}
+                aria-label="Close"
+              >
+                <i className="fas fa-times" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveCategory}>
+              <div className="vendor-modal-body">
+                {categoryFormError && (
+                  <div
+                    style={{
+                      background: '#FDE8E8',
+                      border: '1px solid #F98080',
+                      color: '#9B1C1C',
+                      padding: '0.75rem 1rem',
+                      borderRadius: '8px',
+                      fontSize: '0.88rem',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '0.5rem',
+                    }}
+                  >
+                    <i className="fas fa-exclamation-circle" />
+                    <span>{categoryFormError}</span>
+                  </div>
+                )}
+
+                <div className="vendor-form-grid">
+                  <div className="vendor-form-group">
+                    <label className="vendor-label">
+                      Category Name <span className="required">*</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="vendor-input"
+                      placeholder="e.g. Celebration Balloons"
+                      required
+                      value={categoryFormName}
+                      onChange={(e) => setCategoryFormName(e.target.value)}
+                    />
+                  </div>
+
+                  <div className="vendor-form-group">
+                    <label className="vendor-label">
+                      URL Slug <span style={{ fontSize: '0.78rem', color: '#8C7A70', fontWeight: 'normal' }}>(auto-generated if empty)</span>
+                    </label>
+                    <input
+                      type="text"
+                      className="vendor-input"
+                      placeholder="e.g. celebration-balloons"
+                      value={categoryFormSlug}
+                      onChange={(e) => setCategoryFormSlug(e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, '-'))}
+                    />
+                  </div>
+                </div>
+
+                <div className="vendor-form-grid">
+                  <div className="vendor-form-group">
+                    <label className="vendor-label">Parent Category</label>
+                    <select
+                      className="vendor-select"
+                      value={categoryFormParentId}
+                      onChange={(e) => setCategoryFormParentId(e.target.value === '' ? '' : Number(e.target.value))}
+                    >
+                      <option value="">-- None (Top-Level Category) --</option>
+                      {categories
+                        .filter((c) => editingCategory === 'new' || (typeof editingCategory === 'object' && c.id !== editingCategory.id))
+                        .map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                    </select>
+                  </div>
+
+                  <div className="vendor-form-group">
+                    <label className="vendor-label">Display Order</label>
+                    <input
+                      type="number"
+                      min="0"
+                      className="vendor-input"
+                      placeholder="0"
+                      value={categoryFormDisplayOrder}
+                      onChange={(e) => setCategoryFormDisplayOrder(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                <div className="vendor-form-group full-width">
+                  <label className="vendor-label">Description</label>
+                  <textarea
+                    rows={2}
+                    className="vendor-textarea"
+                    placeholder="Brief description of products in this category..."
+                    value={categoryFormDescription}
+                    onChange={(e) => setCategoryFormDescription(e.target.value)}
+                  />
+                </div>
+
+                <div className="vendor-form-group full-width">
+                  <label className="vendor-label">Category Image</label>
+                  <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                    <label className="btn btn-secondary" style={{ cursor: 'pointer', margin: 0, fontSize: '0.85rem' }}>
+                      <i className="fas fa-upload" style={{ marginRight: '0.4rem' }} />
+                      {categoryImageFile ? 'Change File' : 'Upload Image'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,image/gif"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          if (file) {
+                            if (file.size > 5 * 1024 * 1024) {
+                              setCategoryFormError('Category image file size exceeds 5MB limit.');
+                              return;
+                            }
+                            setCategoryFormError(null);
+                            setCategoryImageFile(file);
+                            const reader = new FileReader();
+                            reader.onloadend = () => {
+                              setCategoryImagePreview(reader.result as string);
+                            };
+                            reader.readAsDataURL(file);
+                          }
+                        }}
+                      />
+                    </label>
+                    <span style={{ fontSize: '0.82rem', color: '#8C7A70' }}>OR Image URL:</span>
+                    <input
+                      type="text"
+                      className="vendor-input"
+                      placeholder="https://... or /assets/..."
+                      style={{ flex: 1, minWidth: '180px' }}
+                      value={categoryFormImageUrl}
+                      onChange={(e) => {
+                        setCategoryFormImageUrl(e.target.value);
+                        if (!categoryImageFile) {
+                          setCategoryImagePreview(e.target.value || null);
+                        }
+                      }}
+                    />
+                  </div>
+
+                  {(categoryImagePreview || categoryFormImageUrl) && (
+                    <div
+                      style={{
+                        marginTop: '0.75rem',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: '1rem',
+                        background: '#FAF6F2',
+                        padding: '0.75rem',
+                        borderRadius: '10px',
+                        border: '1px solid #EFE4D6',
+                      }}
+                    >
+                      <img
+                        src={categoryImagePreview || categoryFormImageUrl}
+                        alt="Category Preview"
+                        style={{ width: '56px', height: '56px', objectFit: 'cover', borderRadius: '8px', border: '1px solid #EFE4D6' }}
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).style.display = 'none';
+                        }}
+                      />
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <p style={{ margin: 0, fontSize: '0.85rem', fontWeight: 600, color: '#2D1E18', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {categoryImageFile ? categoryImageFile.name : 'Category Image'}
+                        </p>
+                        <span style={{ fontSize: '0.78rem', color: '#8C7A70' }}>
+                          {categoryImageFile ? `${(categoryImageFile.size / 1024).toFixed(1)} KB` : 'Image URL specified'}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: '0.35rem 0.65rem', fontSize: '0.78rem' }}
+                        onClick={() => {
+                          setCategoryImageFile(null);
+                          setCategoryImagePreview(null);
+                          setCategoryFormImageUrl('');
+                        }}
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="vendor-form-group full-width">
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', cursor: 'pointer', fontWeight: 600, color: '#2D1E18' }}>
+                    <input
+                      type="checkbox"
+                      checked={categoryFormIsActive}
+                      onChange={(e) => setCategoryFormIsActive(e.target.checked)}
+                      style={{ width: '18px', height: '18px', accentColor: '#3E0E6D' }}
+                    />
+                    <span>Active Category</span>
+                  </label>
+                  <span style={{ fontSize: '0.8rem', color: '#8C7A70', marginLeft: '1.75rem' }}>
+                    Active categories and their products are immediately visible on the public customer storefront.
+                  </span>
+                </div>
+              </div>
+
+              <div className="vendor-modal-footer">
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => setEditingCategory(null)}
+                  disabled={isSavingCategory}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={isSavingCategory}
+                >
+                  {isSavingCategory ? (
+                    <>
+                      <i className="fas fa-spinner fa-spin" style={{ marginRight: '0.4rem' }} />
+                      Saving...
+                    </>
+                  ) : editingCategory === 'new' ? (
+                    'Create Category'
+                  ) : (
+                    'Save Changes'
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          MODAL: SAFE DELETE / REASSIGN CATEGORY
+         ===================================================================== */}
+      {deletingCategory && (
+        <div className="vendor-modal-backdrop" onClick={() => !isDeletingCategory && !isReassigningProducts && setDeletingCategory(null)}>
+          <div className="vendor-modal" style={{ maxWidth: '540px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="vendor-modal-header">
+              <h3 className="vendor-modal-title">
+                {(deletingCategory.product_count ?? 0) > 0
+                  ? 'Cannot Delete Category'
+                  : (deletingCategory.child_count ?? 0) > 0
+                  ? 'Cannot Delete Category'
+                  : 'Confirm Category Deletion'}
+              </h3>
+              <button
+                type="button"
+                className="vendor-modal-close"
+                onClick={() => setDeletingCategory(null)}
+                disabled={isDeletingCategory || isReassigningProducts}
+                aria-label="Close"
+              >
+                <i className="fas fa-times" />
+              </button>
+            </div>
+
+            <div className="vendor-modal-body">
+              {(deletingCategory.product_count ?? 0) > 0 ? (
+                <>
+                  <div
+                    style={{
+                      background: '#FFF8E1',
+                      border: '1px solid #F6C343',
+                      borderRadius: '10px',
+                      padding: '1rem',
+                      color: '#855E00',
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                      <i className="fas fa-shield-alt" style={{ fontSize: '1.1rem' }} />
+                      <span>Protected Category: Has {deletingCategory.product_count} Active Product(s)</span>
+                    </div>
+                    <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.45 }}>
+                      To prevent orphaned products or catalog corruption, categories containing products cannot be deleted. You can either <strong>deactivate</strong> this category or <strong>reassign its products</strong> to another category first.
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', marginTop: '0.5rem' }}>
+                    <div style={{ border: '1px solid #EFE6DC', borderRadius: '10px', padding: '1rem', background: '#FAF6F2' }}>
+                      <h4 style={{ margin: '0 0 0.35rem', fontSize: '0.95rem', color: '#2D1E18' }}>Option 1: Deactivate Category</h4>
+                      <p style={{ margin: '0 0 0.75rem', fontSize: '0.82rem', color: '#8C7A70' }}>
+                        Hides this category from public customer navigation while preserving all product data safely in the admin console.
+                      </p>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        onClick={async () => {
+                          await handleToggleCategoryActive(deletingCategory);
+                          setDeletingCategory(null);
+                        }}
+                      >
+                        <i className="fas fa-eye-slash" style={{ marginRight: '0.4rem' }} />
+                        {deletingCategory.is_active ? 'Deactivate Category' : 'Already Inactive'}
+                      </button>
+                    </div>
+
+                    <div style={{ border: '1px solid #EFE6DC', borderRadius: '10px', padding: '1rem', background: '#FAF6F2' }}>
+                      <h4 style={{ margin: '0 0 0.35rem', fontSize: '0.95rem', color: '#2D1E18' }}>Option 2: Reassign Products to Another Category</h4>
+                      <p style={{ margin: '0 0 0.75rem', fontSize: '0.82rem', color: '#8C7A70' }}>
+                        Atomically moves all {deletingCategory.product_count} product(s) to another category so this category can then be safely removed.
+                      </p>
+                      <div style={{ display: 'flex', gap: '0.65rem', flexWrap: 'wrap' }}>
+                        <select
+                          className="vendor-select"
+                          style={{ flex: 1, minWidth: '180px' }}
+                          value={reassignTargetId}
+                          onChange={(e) => setReassignTargetId(e.target.value === '' ? '' : Number(e.target.value))}
+                        >
+                          <option value="">-- Choose Target Category --</option>
+                          {categories
+                            .filter((c) => c.id !== deletingCategory.id)
+                            .map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name} ({c.product_count ?? 0} products)
+                              </option>
+                            ))}
+                        </select>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={!reassignTargetId || isReassigningProducts}
+                          onClick={handleReassignProducts}
+                        >
+                          {isReassigningProducts ? (
+                            <>
+                              <i className="fas fa-spinner fa-spin" style={{ marginRight: '0.4rem' }} />
+                              Reassigning...
+                            </>
+                          ) : (
+                            'Reassign Products'
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              ) : (deletingCategory.child_count ?? 0) > 0 ? (
+                <div
+                  style={{
+                    background: '#FFF8E1',
+                    border: '1px solid #F6C343',
+                    borderRadius: '10px',
+                    padding: '1rem',
+                    color: '#855E00',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontWeight: 700, marginBottom: '0.35rem' }}>
+                    <i className="fas fa-exclamation-triangle" style={{ fontSize: '1.1rem' }} />
+                    <span>Contains {deletingCategory.child_count} Subcategory(s)</span>
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.45 }}>
+                    This category is a parent to {deletingCategory.child_count} subcategories. Please reassign or delete the subcategories first before deleting <strong>"{deletingCategory.name}"</strong>.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <p style={{ margin: '0 0 1rem', fontSize: '0.95rem', color: '#2D1E18' }}>
+                    Are you sure you want to permanently delete category <strong>"{deletingCategory.name}"</strong>?
+                  </p>
+                  <p style={{ margin: 0, fontSize: '0.85rem', color: '#8C7A70' }}>
+                    This category contains 0 products and 0 subcategories. This action cannot be undone.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="vendor-modal-footer">
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setDeletingCategory(null)}
+                disabled={isDeletingCategory || isReassigningProducts}
+              >
+                Close
+              </button>
+              {(deletingCategory.product_count ?? 0) === 0 && (deletingCategory.child_count ?? 0) === 0 && (
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  onClick={handleDeleteCategory}
+                  disabled={isDeletingCategory}
+                >
+                  {isDeletingCategory ? (
+                    <>
+                      <i className="fas fa-spinner fa-spin" style={{ marginRight: '0.4rem' }} />
+                      Deleting...
+                    </>
+                  ) : (
+                    'Delete Category'
+                  )}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}

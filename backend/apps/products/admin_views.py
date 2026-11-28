@@ -30,6 +30,7 @@ from apps.categories.models import Category
 from apps.orders.models import Order
 from apps.products.models import Product, ProductImage, ProductSpecification
 from apps.stores.models import ServiceablePincode, Store
+from config.media import resolve_media_url
 
 User = get_user_model()
 
@@ -1109,22 +1110,80 @@ class AdminBulkImageUploadView(APIView):
 
 
 class AdminCategoryManagementView(APIView):
-    """GET and POST /api/admin/categories/ — category management with item counts."""
+    """Administrative CRUD endpoint for CHOCOCANDY product categories."""
 
     permission_classes = [IsStaffOrAdmin]
 
-    def get(self, request: Request) -> Response:
-        cats = Category.objects.annotate(product_count=models.Count('products')).order_by('display_order', 'name')
+    def get(self, request: Request, pk: int | None = None) -> Response:
+        if pk is not None:
+            c = (
+                Category.objects.annotate(
+                    product_count=models.Count('products'),
+                    child_count=models.Count('children'),
+                )
+                .select_related('parent')
+                .filter(id=pk)
+                .first()
+            )
+            if not c:
+                return Response({'error': {'message': 'Category not found.'}}, status=status.HTTP_404_NOT_FOUND)
+
+            data = {
+                'id': c.id,
+                'name': c.name,
+                'slug': c.slug,
+                'description': c.description or '',
+                'image_url': c.image_url,
+                'resolved_image_url': resolve_media_url(request, c.image_url),
+                'is_active': c.is_active,
+                'display_order': c.display_order,
+                'product_count': c.product_count,
+                'child_count': c.child_count,
+                'parent_id': c.parent_id,
+                'parent_name': c.parent.name if c.parent else None,
+                'created_at': c.created_at.isoformat() if hasattr(c, 'created_at') and c.created_at else None,
+                'updated_at': c.updated_at.isoformat() if hasattr(c, 'updated_at') and c.updated_at else None,
+            }
+            return Response(data, status=status.HTTP_200_OK)
+
+        qs = Category.objects.annotate(
+            product_count=models.Count('products'),
+            child_count=models.Count('children'),
+        ).select_related('parent')
+
+        search = str(request.query_params.get('search', '')).strip()
+        if search:
+            qs = qs.filter(
+                models.Q(name__icontains=search)
+                | models.Q(slug__icontains=search)
+                | models.Q(description__icontains=search)
+            )
+
+        is_active_param = request.query_params.get('is_active')
+        if is_active_param is not None and str(is_active_param).strip() != '':
+            lowered = str(is_active_param).strip().lower()
+            if lowered in {'true', '1', 'yes'}:
+                qs = qs.filter(is_active=True)
+            elif lowered in {'false', '0', 'no'}:
+                qs = qs.filter(is_active=False)
+
+        cats = qs.order_by('display_order', 'id')
         results = [
             {
                 'id': c.id,
                 'name': c.name,
                 'slug': c.slug,
-                'description': c.description,
+                'description': c.description or '',
                 'image_url': c.image_url,
+                'resolved_image_url': resolve_media_url(request, c.image_url),
                 'is_active': c.is_active,
                 'display_order': c.display_order,
                 'product_count': c.product_count,
+                'child_count': c.child_count,
+                'parent_id': c.parent_id,
+                'parent_name': c.parent.name if c.parent else None,
+                'created_at': c.created_at.isoformat() if hasattr(c, 'created_at') and c.created_at else None,
+                'updated_at': c.updated_at.isoformat() if hasattr(c, 'updated_at') and c.updated_at else None,
             }
             for c in cats
         ]
@@ -1133,27 +1192,304 @@ class AdminCategoryManagementView(APIView):
     def post(self, request: Request) -> Response:
         name = str(request.data.get('name', '')).strip()
         if not name:
-            return Response({'error': {'message': 'Category name is required.'}}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {'error': {'message': 'Category name is required.', 'details': {'name': 'Category name is required.'}}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        base_slug = slugify(name)[:130] or 'category'
-        slug = base_slug
-        c = 1
-        while Category.objects.filter(slug=slug).exists():
-            slug = f"{base_slug}-{c}"
-            c += 1
+        if Category.objects.filter(name__iexact=name).exists():
+            return Response(
+                {'error': {'message': f'A category named "{name}" already exists.', 'details': {'name': 'Category name must be unique.'}}},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        custom_slug = str(request.data.get('slug', '')).strip()
+        if custom_slug:
+            slug = slugify(custom_slug)[:140]
+            if not slug:
+                return Response({'error': {'message': 'Invalid slug format.'}}, status=status.HTTP_400_BAD_REQUEST)
+            if Category.objects.filter(slug=slug).exists():
+                return Response({'error': {'message': f'Category slug "{slug}" is already in use.'}}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            base_slug = slugify(name)[:130] or 'category'
+            slug = base_slug
+            c = 1
+            while Category.objects.filter(slug=slug).exists():
+                slug = f"{base_slug}-{c}"
+                c += 1
+
+        description = str(request.data.get('description', '')).strip() or None
+        image_url = str(request.data.get('image_url', '')).strip() or None
+        is_active = bool(request.data.get('is_active', True))
+        try:
+            display_order = max(0, int(request.data.get('display_order', 0)))
+        except (ValueError, TypeError):
+            display_order = 0
+
+        parent_id = request.data.get('parent_id')
+        if parent_id not in (None, '', 'null', 0):
+            try:
+                parent_id = int(parent_id)
+                if not Category.objects.filter(id=parent_id).exists():
+                    return Response({'error': {'message': 'Parent category does not exist.'}}, status=status.HTTP_400_BAD_REQUEST)
+            except (ValueError, TypeError):
+                return Response({'error': {'message': 'Invalid parent_id.'}}, status=status.HTTP_400_BAD_REQUEST)
+        else:
+            parent_id = None
 
         cat = Category.objects.create(
             name=name,
             slug=slug,
-            description=request.data.get('description', ''),
-            image_url=request.data.get('image_url') or None,
-            is_active=bool(request.data.get('is_active', True)),
-            display_order=int(request.data.get('display_order', 0)),
+            description=description,
+            image_url=image_url,
+            is_active=is_active,
+            display_order=display_order,
+            parent_id=parent_id,
         )
 
+        cat_data = {
+            'id': cat.id,
+            'name': cat.name,
+            'slug': cat.slug,
+            'description': cat.description or '',
+            'image_url': cat.image_url,
+            'resolved_image_url': resolve_media_url(request, cat.image_url),
+            'is_active': cat.is_active,
+            'display_order': cat.display_order,
+            'product_count': 0,
+            'child_count': 0,
+            'parent_id': cat.parent_id,
+            'created_at': cat.created_at.isoformat() if hasattr(cat, 'created_at') and cat.created_at else None,
+            'updated_at': cat.updated_at.isoformat() if hasattr(cat, 'updated_at') and cat.updated_at else None,
+        }
+
         return Response({
+            'success': True,
             'message': 'Category created successfully.',
-            'category': {'id': cat.id, 'name': cat.name, 'slug': cat.slug},
+            'category': cat_data,
+        }, status=status.HTTP_201_CREATED)
+
+    def put(self, request: Request, pk: int | None = None) -> Response:
+        return self.patch(request, pk)
+
+    def patch(self, request: Request, pk: int | None = None) -> Response:
+        if pk is None:
+            return Response({'error': {'message': 'Category ID is required for update.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            cat = Category.objects.select_related('parent').get(id=pk)
+        except Category.DoesNotExist:
+            return Response({'error': {'message': 'Category not found.'}}, status=status.HTTP_404_NOT_FOUND)
+
+        if 'name' in request.data:
+            name = str(request.data['name']).strip()
+            if not name:
+                return Response({'error': {'message': 'Category name cannot be empty.', 'details': {'name': 'Category name cannot be empty.'}}}, status=status.HTTP_400_BAD_REQUEST)
+            if Category.objects.filter(name__iexact=name).exclude(id=pk).exists():
+                return Response({'error': {'message': f'A category named "{name}" already exists.', 'details': {'name': 'Category name must be unique.'}}}, status=status.HTTP_400_BAD_REQUEST)
+            cat.name = name
+
+        if 'slug' in request.data:
+            custom_slug = str(request.data['slug']).strip()
+            if custom_slug:
+                slug = slugify(custom_slug)[:140]
+                if not slug:
+                    return Response({'error': {'message': 'Invalid slug format.'}}, status=status.HTTP_400_BAD_REQUEST)
+                if Category.objects.filter(slug=slug).exclude(id=pk).exists():
+                    return Response({'error': {'message': f'Category slug "{slug}" is already in use.'}}, status=status.HTTP_400_BAD_REQUEST)
+                cat.slug = slug
+
+        if 'description' in request.data:
+            desc_val = request.data['description']
+            cat.description = str(desc_val).strip() if desc_val is not None else None
+
+        if 'image_url' in request.data:
+            img_val = request.data['image_url']
+            cat.image_url = str(img_val).strip() if img_val is not None and str(img_val).strip() else None
+
+        if 'is_active' in request.data:
+            cat.is_active = bool(request.data['is_active'])
+
+        if 'display_order' in request.data:
+            try:
+                cat.display_order = max(0, int(request.data['display_order']))
+            except (ValueError, TypeError):
+                pass
+
+        if 'parent_id' in request.data:
+            parent_val = request.data['parent_id']
+            if parent_val in (None, '', 'null', 0):
+                cat.parent = None
+            else:
+                try:
+                    pid = int(parent_val)
+                    if pid == cat.id:
+                        return Response({'error': {'message': 'A category cannot be its own parent.'}}, status=status.HTTP_400_BAD_REQUEST)
+                    parent_obj = Category.objects.filter(id=pid).first()
+                    if not parent_obj:
+                        return Response({'error': {'message': 'Parent category does not exist.'}}, status=status.HTTP_400_BAD_REQUEST)
+                    # Detect circular references in hierarchy
+                    curr = parent_obj
+                    while curr is not None:
+                        if curr.id == cat.id:
+                            return Response({'error': {'message': 'Circular category hierarchy is not allowed.'}}, status=status.HTTP_400_BAD_REQUEST)
+                        curr = curr.parent
+                    cat.parent = parent_obj
+                except (ValueError, TypeError):
+                    return Response({'error': {'message': 'Invalid parent_id.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        cat.save()
+
+        product_count = cat.products.count()
+        child_count = cat.children.count()
+        cat_data = {
+            'id': cat.id,
+            'name': cat.name,
+            'slug': cat.slug,
+            'description': cat.description or '',
+            'image_url': cat.image_url,
+            'resolved_image_url': resolve_media_url(request, cat.image_url),
+            'is_active': cat.is_active,
+            'display_order': cat.display_order,
+            'product_count': product_count,
+            'child_count': child_count,
+            'parent_id': cat.parent_id,
+            'parent_name': cat.parent.name if cat.parent else None,
+            'created_at': cat.created_at.isoformat() if hasattr(cat, 'created_at') and cat.created_at else None,
+            'updated_at': cat.updated_at.isoformat() if hasattr(cat, 'updated_at') and cat.updated_at else None,
+        }
+
+        return Response({
+            'success': True,
+            'message': 'Category updated successfully.',
+            'category': cat_data,
+        }, status=status.HTTP_200_OK)
+
+    def delete(self, request: Request, pk: int | None = None) -> Response:
+        if pk is None:
+            return Response({'error': {'message': 'Category ID is required for deletion.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            cat = Category.objects.get(id=pk)
+        except Category.DoesNotExist:
+            return Response({'error': {'message': 'Category not found.'}}, status=status.HTTP_404_NOT_FOUND)
+
+        product_count = cat.products.count()
+        if product_count > 0:
+            return Response({
+                'success': False,
+                'error': {
+                    'code': 'category_has_products',
+                    'message': f"Cannot delete category '{cat.name}' because it contains {product_count} product(s). Please reassign its products to another category or deactivate this category instead.",
+                    'product_count': product_count,
+                    'category_id': cat.id,
+                    'category_name': cat.name,
+                },
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        child_count = cat.children.count()
+        if child_count > 0:
+            return Response({
+                'success': False,
+                'error': {
+                    'code': 'category_has_children',
+                    'message': f"Cannot delete category '{cat.name}' because it has {child_count} subcategories. Please reassign or delete subcategories first.",
+                    'child_count': child_count,
+                    'category_id': cat.id,
+                    'category_name': cat.name,
+                },
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        category_name = cat.name
+        cat.delete()
+        return Response({
+            'success': True,
+            'message': f"Category '{category_name}' was deleted successfully.",
+        }, status=status.HTTP_200_OK)
+
+
+class AdminCategoryReassignProductsView(APIView):
+    """POST /api/admin/categories/<int:pk>/reassign-products/ — safely reassign all products from source to target category."""
+
+    permission_classes = [IsStaffOrAdmin]
+
+    def post(self, request: Request, pk: int) -> Response:
+        try:
+            source_cat = Category.objects.get(id=pk)
+        except Category.DoesNotExist:
+            return Response({'error': {'message': 'Source category not found.'}}, status=status.HTTP_404_NOT_FOUND)
+
+        target_id = request.data.get('target_category_id')
+        if not target_id:
+            return Response({'error': {'message': 'target_category_id is required.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            target_id = int(target_id)
+        except (ValueError, TypeError):
+            return Response({'error': {'message': 'Invalid target_category_id.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        if target_id == source_cat.id:
+            return Response({'error': {'message': 'Cannot reassign products to the same category.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        try:
+            target_cat = Category.objects.get(id=target_id)
+        except Category.DoesNotExist:
+            return Response({'error': {'message': 'Target category not found.'}}, status=status.HTTP_404_NOT_FOUND)
+
+        with transaction.atomic():
+            product_count = source_cat.products.count()
+            if product_count > 0:
+                Product.objects.filter(category=source_cat).update(category=target_cat)
+
+        return Response({
+            'success': True,
+            'message': f"Successfully reassigned {product_count} product(s) from '{source_cat.name}' to '{target_cat.name}'.",
+            'reassigned_count': product_count,
+            'source_category_id': source_cat.id,
+            'source_category_name': source_cat.name,
+            'target_category_id': target_cat.id,
+            'target_category_name': target_cat.name,
+        }, status=status.HTTP_200_OK)
+
+
+class AdminCategoryImageUploadView(APIView):
+    """POST /api/admin/categories/upload-image/ — securely upload and store a category image."""
+
+    permission_classes = [IsStaffOrAdmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def post(self, request: Request) -> Response:
+        uploaded_file = request.FILES.get('image')
+        if not uploaded_file:
+            return Response({'error': {'message': 'No image file was provided.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        raw_bytes, ext, validation_error = _validate_uploaded_image_file(uploaded_file)
+        if validation_error or raw_bytes is None or ext is None:
+            return Response({'error': {'message': validation_error or 'Invalid image file.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+        clean_filename = f"category_{uuid.uuid4().hex[:12]}{ext}"
+        use_local_fs = isinstance(default_storage, FileSystemStorage)
+        upload_dir = (Path(settings.MEDIA_ROOT) / 'images' / 'categories').resolve() if use_local_fs else None
+
+        if use_local_fs and upload_dir is not None:
+            upload_dir.mkdir(parents=True, exist_ok=True)
+            dest_path = (upload_dir / clean_filename).resolve()
+            if not dest_path.is_relative_to(upload_dir):
+                return Response({'error': {'message': 'Unsafe destination path rejected.'}}, status=status.HTTP_400_BAD_REQUEST)
+
+            with open(dest_path, 'wb') as destination:
+                destination.write(raw_bytes)
+
+            served_url = f"/assets/images/categories/{clean_filename}"
+        else:
+            saved_name = default_storage.save(f'categories/{clean_filename}', ContentFile(raw_bytes))
+            served_url = default_storage.url(saved_name)
+
+        return Response({
+            'success': True,
+            'message': 'Category image uploaded successfully.',
+            'image_url': served_url,
+            'resolved_image_url': resolve_media_url(request, served_url),
         }, status=status.HTTP_201_CREATED)
 
 

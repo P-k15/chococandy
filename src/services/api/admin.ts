@@ -109,12 +109,70 @@ export const adminApi = {
     return apiClient.post<ApiAdminBulkImageResult>('/admin/products/bulk-images/', formData);
   },
 
-  listCategories(): Promise<{ count: number; results: readonly ApiAdminCategory[] }> {
-    return apiClient.get('/admin/categories/');
+  listCategories(params: { search?: string; is_active?: boolean } = {}): Promise<{ count: number; results: readonly ApiAdminCategory[] }> {
+    return apiClient.get('/admin/categories/', { query: params });
   },
 
-  createCategory(name: string, slug?: string): Promise<{ message: string; category: ApiAdminCategory }> {
-    return apiClient.post('/admin/categories/', { name, slug });
+  getCategory(id: number): Promise<ApiAdminCategory> {
+    return apiClient.get<ApiAdminCategory>(`/admin/categories/${encodeURIComponent(id)}/`);
+  },
+
+  createCategory(payload: {
+    name: string;
+    slug?: string;
+    description?: string;
+    image_url?: string | null;
+    is_active?: boolean;
+    display_order?: number;
+    parent_id?: number | null;
+  } | string, slug?: string): Promise<{ message: string; category: ApiAdminCategory }> {
+    const body = typeof payload === 'string' ? { name: payload, slug } : payload;
+    return apiClient.post('/admin/categories/', body);
+  },
+
+  updateCategory(
+    id: number,
+    payload: Partial<{
+      name: string;
+      slug: string;
+      description: string | null;
+      image_url: string | null;
+      is_active: boolean;
+      display_order: number;
+      parent_id: number | null;
+    }>,
+  ): Promise<{ message: string; category: ApiAdminCategory }> {
+    return apiClient.patch(`/admin/categories/${encodeURIComponent(id)}/`, payload);
+  },
+
+  deleteCategory(id: number): Promise<{ success: boolean; message: string }> {
+    return apiClient.delete(`/admin/categories/${encodeURIComponent(id)}/`);
+  },
+
+  reassignCategoryProducts(
+    sourceCategoryId: number,
+    targetCategoryId: number,
+  ): Promise<{
+    success: boolean;
+    message: string;
+    reassigned_count: number;
+    source_category_id: number;
+    target_category_id: number;
+  }> {
+    return apiClient.post(`/admin/categories/${encodeURIComponent(sourceCategoryId)}/reassign-products/`, {
+      target_category_id: targetCategoryId,
+    });
+  },
+
+  uploadCategoryImage(file: File): Promise<{
+    success: boolean;
+    message: string;
+    image_url: string;
+    resolved_image_url?: string;
+  }> {
+    const formData = new FormData();
+    formData.append('image', file);
+    return apiClient.post('/admin/categories/upload-image/', formData);
   },
 
   listCustomers(params: { page?: number; page_size?: number; search?: string } = {}): Promise<{
