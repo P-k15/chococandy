@@ -28,6 +28,7 @@ export interface CartSummary {
   readonly discount: number;
   readonly grandTotal: number;
   readonly itemCount: number;
+  readonly isFreeDelivery?: boolean;
 }
 
 export interface CartState {

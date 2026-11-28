@@ -8,7 +8,14 @@ from apps.products.serializers import CategorySummarySerializer, ProductImageSer
 from apps.stores.models import Store
 
 from .models import Cart, CartItem, Coupon
-from .services import MAX_QUANTITY, CartSummary, calculate_cart_summary, quantize_money
+from .services import (
+    FREE_DELIVERY_THRESHOLD,
+    MAX_QUANTITY,
+    ZERO,
+    CartSummary,
+    calculate_cart_summary,
+    quantize_money,
+)
 
 
 def select_primary_image(product: Product) -> ProductImage | None:
@@ -34,6 +41,8 @@ def format_cart_summary(summary: CartSummary) -> dict[str, Any]:
         'currency': summary.currency,
         'coupon_valid': summary.coupon_valid,
         'coupon_notice': summary.coupon_notice,
+        'free_delivery_threshold': f'{FREE_DELIVERY_THRESHOLD:.2f}',
+        'is_free_delivery': summary.shipping == ZERO and summary.item_count > 0 and summary.subtotal > FREE_DELIVERY_THRESHOLD,
     }
 
 

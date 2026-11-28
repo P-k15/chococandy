@@ -1,9 +1,14 @@
-import { DEFAULT_SHIPPING_FEE } from '@/data';
+import { DEFAULT_SHIPPING_FEE, FREE_DELIVERY_THRESHOLD } from '@/data';
 import type { CartApiResponse, CartItem, CartState, CartSummary, CouponState } from '@/types';
 import { productService } from './productService';
 import { getDefaultStorage, readJsonStorage, writeJsonStorage, type StorageAdapter } from './storage';
 
 export const CART_STORAGE_KEY = 'decornxt_cart_v1';
+
+export function calculateShippingFee(subtotal: number, lineCount: number): number {
+  if (lineCount <= 0) return 0;
+  return subtotal > FREE_DELIVERY_THRESHOLD ? 0 : DEFAULT_SHIPPING_FEE;
+}
 
 interface StoredCartData {
   readonly items: readonly CartItem[];
@@ -15,13 +20,13 @@ const EMPTY_STORED_CART: StoredCartData = {
   appliedCoupon: null,
 };
 
-function computeSummary(
+export function computeSummary(
   items: readonly CartItem[],
   appliedCoupon: CouponState | null,
 ): CartSummary {
   const subtotal = items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
   const itemCount = items.reduce((sum, item) => sum + item.quantity, 0);
-  const shipping = items.length > 0 ? DEFAULT_SHIPPING_FEE : 0;
+  const shipping = calculateShippingFee(subtotal, items.length);
   const rawDiscount = items.length > 0 && appliedCoupon ? appliedCoupon.discountAmount : 0;
   const discount = Math.min(subtotal, Math.max(0, rawDiscount));
   const grandTotal = Math.max(0, subtotal + shipping - discount);
@@ -32,6 +37,7 @@ function computeSummary(
     discount,
     grandTotal,
     itemCount,
+    isFreeDelivery: items.length > 0 && subtotal > FREE_DELIVERY_THRESHOLD,
   };
 }
 

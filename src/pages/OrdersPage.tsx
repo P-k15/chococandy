@@ -413,7 +413,13 @@ export function OrdersPage() {
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between' }}>
               <span>Shipping</span>
-              <span>{CURRENCY_SYMBOL}{selectedOrder.shipping_charge || '0.00'}</span>
+              <span>
+                {Number.parseFloat(selectedOrder.shipping_charge || '0') === 0 ? (
+                  <span style={{ color: '#059669', fontWeight: 700 }}>FREE</span>
+                ) : (
+                  `${CURRENCY_SYMBOL}${selectedOrder.shipping_charge || '0.00'}`
+                )}
+              </span>
             </div>
             {Number.parseFloat(selectedOrder.discount_amount || '0') > 0 ? (
               <div style={{ display: 'flex', justifyContent: 'space-between', color: '#065f46' }}>

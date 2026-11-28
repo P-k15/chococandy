@@ -16,6 +16,7 @@ from apps.stores.models import Store
 from .models import Cart, CartItem, Coupon, CouponUsage, DiscountType
 
 DEFAULT_SHIPPING_FEE = Decimal('50.00')
+FREE_DELIVERY_THRESHOLD = Decimal('399.00')
 ZERO = Decimal('0.00')
 CENT = Decimal('0.01')
 MAX_QUANTITY = 2147483647
@@ -50,6 +51,24 @@ class CartSummary:
 def quantize_money(amount: Decimal) -> Decimal:
     """Round monetary decimals to 2 places using commercial half-up rounding."""
     return Decimal(amount).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def calculate_shipping_fee(subtotal: Decimal | None, line_count: int) -> Decimal:
+    """Calculate shipping charge enforcing Free Delivery on Orders Above ₹399.
+
+    Exact Business Rule:
+    - Order subtotal <= ₹399: Apply standard shipping fee (₹50.00).
+    - Order subtotal > ₹399: Shipping charge = ₹0.00.
+    - An order of exactly ₹399 does NOT qualify.
+    - An order of ₹400 or more qualifies.
+    - Empty cart (0 items): ₹0.00.
+    """
+    if line_count <= 0 or subtotal is None:
+        return ZERO
+    clean_subtotal = quantize_money(Decimal(str(subtotal)))
+    if clean_subtotal > FREE_DELIVERY_THRESHOLD:
+        return ZERO
+    return DEFAULT_SHIPPING_FEE
 
 
 def resolve_store(raw_store_id: Any) -> Store | None:
@@ -262,7 +281,7 @@ def calculate_cart_summary(cart: Cart | None, user: AbstractBaseUser) -> CartSum
 
     items = list(cart.items.all())
     subtotal, line_count, total_qty = _compute_subtotal_from_items(items)
-    shipping = DEFAULT_SHIPPING_FEE if line_count > 0 else ZERO
+    shipping = calculate_shipping_fee(subtotal, line_count)
 
     discount = ZERO
     coupon_valid = True
@@ -383,7 +402,7 @@ def validate_coupon_code(
         hydrated_cart = get_hydrated_cart(cart.id)
         base_items = list(hydrated_cart.items.all())
         subtotal, line_count, total_qty = _compute_subtotal_from_items(base_items)
-        shipping = DEFAULT_SHIPPING_FEE if line_count > 0 else ZERO
+        shipping = calculate_shipping_fee(subtotal, line_count)
     else:
         subtotal = ZERO
         line_count = 0

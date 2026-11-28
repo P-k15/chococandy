@@ -9,4 +9,7 @@ export const STORES: readonly Store[] = [
 /** Flat shipping fee observed in https://decornxt.com/customer/cart.php Order Summary */
 export const DEFAULT_SHIPPING_FEE = 50;
 
+/** Free delivery threshold in INR. Orders with subtotal strictly greater than ₹399 get free shipping. */
+export const FREE_DELIVERY_THRESHOLD = 399;
+
 export const CURRENCY_SYMBOL = '₹';

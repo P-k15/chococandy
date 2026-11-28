@@ -16,7 +16,9 @@ from apps.cart.models import Cart, CartItem, Coupon, CouponUsage
 from apps.cart.serializers import select_primary_image
 from apps.cart.services import (
     DEFAULT_SHIPPING_FEE,
+    FREE_DELIVERY_THRESHOLD,
     ZERO,
+    calculate_shipping_fee,
     evaluate_coupon_for_subtotal,
     quantize_money,
     validate_product_for_cart,
@@ -203,7 +205,7 @@ def _evaluate_checkout_cart_items(
         evaluated_lines.append((item, product, line_total))
 
     subtotal = quantize_money(subtotal)
-    shipping_charge = DEFAULT_SHIPPING_FEE if evaluated_lines else ZERO
+    shipping_charge = calculate_shipping_fee(subtotal, len(evaluated_lines))
     discount_amount = ZERO
     coupon: Coupon | None = None
 
@@ -453,6 +455,8 @@ def validate_checkout(
             'discount_amount': f'{discount_amount:.2f}',
             'total_amount': f'{total_amount:.2f}',
             'currency': 'INR',
+            'free_delivery_threshold': f'{FREE_DELIVERY_THRESHOLD:.2f}',
+            'is_free_delivery': shipping_charge == ZERO and len(lines) > 0 and subtotal > FREE_DELIVERY_THRESHOLD,
         },
     }
 

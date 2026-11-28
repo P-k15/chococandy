@@ -374,9 +374,10 @@ class CheckoutValidationApiTests(_CheckoutFixturesMixin, APITestCase):
         self.assertTrue(ok.data['valid'])
         self.assertTrue(ok.data['pincode_serviceable'])
         self.assertEqual(ok.data['summary']['subtotal'], '400.00')
-        self.assertEqual(ok.data['summary']['shipping_charge'], '50.00')
+        self.assertEqual(ok.data['summary']['shipping_charge'], '0.00')
         self.assertEqual(ok.data['summary']['discount_amount'], '60.00')
-        self.assertEqual(ok.data['summary']['total_amount'], '390.00')
+        self.assertEqual(ok.data['summary']['total_amount'], '340.00')
+        self.assertTrue(ok.data['summary']['is_free_delivery'])
         # Read-only validation creates zero Orders or CouponUsage rows
         self.assertEqual(Order.objects.count(), 0)
         self.assertEqual(CouponUsage.objects.count(), 0)
@@ -809,6 +810,7 @@ class OrderApiTests(_CheckoutFixturesMixin, APITestCase):
     RAZORPAY_KEY_SECRET='rzp_test_unit_secret',
     RAZORPAY_WEBHOOK_SECRET='rzp_test_webhook_secret',
     RAZORPAY_MODE='test',
+    ALLOW_LIVE_PAYMENTS=False,
 )
 class PaymentAndWebhookApiTests(_CheckoutFixturesMixin, APITestCase):
     """Tests for Razorpay order creation, HMAC verification, failures, webhooks, and throttling."""
@@ -1081,7 +1083,7 @@ class PaymentAndWebhookApiTests(_CheckoutFixturesMixin, APITestCase):
         order.refresh_from_db()
         self.assertEqual(order.payment_status, PaymentStatus.REFUNDED)
 
-    @override_settings(RAZORPAY_KEY_ID='rzp_live_blocked', RAZORPAY_MODE='live')
+    @override_settings(RAZORPAY_KEY_ID='rzp_live_blocked', RAZORPAY_MODE='live', ALLOW_LIVE_PAYMENTS=False)
     def test_live_payment_mode_rejected_safely(self) -> None:
         order = self._create_pending_razorpay_order(use_coupon=False)
         self.client.force_authenticate(user=self.customer)
@@ -1550,6 +1552,7 @@ class InventoryReservationApiTests(_CheckoutFixturesMixin, APITestCase):
     RAZORPAY_KEY_SECRET='rzp_test_unit_secret',
     RAZORPAY_WEBHOOK_SECRET='rzp_test_webhook_secret',
     RAZORPAY_MODE='test',
+    ALLOW_LIVE_PAYMENTS=False,
 )
 class WebhookAndGatewayHardeningTests(_CheckoutFixturesMixin, APITestCase):
     """Tests for strict webhook amount/currency checks, gateway mismatch guards, multi-attempt captures, and refunds."""
@@ -1661,7 +1664,7 @@ class WebhookAndGatewayHardeningTests(_CheckoutFixturesMixin, APITestCase):
         )
 
         # Reusing existing pending payment refuses live mode bypass
-        with override_settings(RAZORPAY_MODE='live'):
+        with override_settings(RAZORPAY_MODE='live', ALLOW_LIVE_PAYMENTS=False):
             self.assertEqual(
                 self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json').status_code,
                 status.HTTP_400_BAD_REQUEST,
@@ -2188,6 +2191,7 @@ class ConcurrencyPostgresTests(TransactionTestCase):
     RAZORPAY_KEY_SECRET='rzp_test_unit_secret',
     RAZORPAY_WEBHOOK_SECRET='rzp_test_webhook_secret',
     RAZORPAY_MODE='test',
+    ALLOW_LIVE_PAYMENTS=False,
 )
 class RazorpayCheckoutCompletionTests(_CheckoutFixturesMixin, APITestCase):
     """Comprehensive tests for Standard Web Checkout edge cases, /payment/fail/, placeholders, and COD independence."""
@@ -2459,6 +2463,190 @@ class RazorpayCheckoutCompletionTests(_CheckoutFixturesMixin, APITestCase):
             res = self.client.post(f'/api/orders/{order.id}/payment/create/', {}, format='json')
             self.assertEqual(res.status_code, status.HTTP_503_SERVICE_UNAVAILABLE)
             self.assertEqual(res.data['error']['code'], 'gateway_not_configured')
+
+
+@override_settings(
+    RAZORPAY_KEY_ID='rzp_test_unit_key',
+    RAZORPAY_KEY_SECRET='rzp_test_unit_secret',
+    RAZORPAY_WEBHOOK_SECRET='rzp_test_webhook_secret',
+    RAZORPAY_MODE='test',
+    ALLOW_LIVE_PAYMENTS=False,
+)
+class FreeDeliveryPromotionOrderTests(_CheckoutFixturesMixin, APITestCase):
+    """Test suite for the advertised 'Free Delivery on Orders Above ₹399' promotion in orders/checkout."""
+
+    def setUp(self) -> None:
+        self.client = APIClient()
+        self._create_base_fixtures()
+
+    def _create_cart_order(self, price: Decimal, quantity: int = 1, payment_method: str = 'razorpay', extra_payload: dict | None = None):
+        prod = Product.objects.create(
+            name=f'Item {uuid.uuid4().hex[:6]}',
+            slug=f'item-{uuid.uuid4().hex[:8]}',
+            category=self.category,
+            price=price,
+            stock_quantity=1000,
+            is_available=True,
+            is_active=True,
+        )
+        self.client.force_authenticate(user=self.customer)
+        self.client.delete('/api/cart/')
+        add_res = self.client.post('/api/cart/items/', {'product_id': str(prod.id), 'quantity': quantity}, format='json')
+        self.assertEqual(add_res.status_code, status.HTTP_201_CREATED)
+
+        payload = {
+            'address_id': str(self.addr_serviceable.id),
+            'store_id': self.store.id,
+            'payment_method': payment_method,
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+
+        return self.client.post('/api/orders/', payload, format='json')
+
+    def test_order_creation_free_delivery_thresholds(self) -> None:
+        """Verify orders <= ₹399 incur ₹50 shipping, and orders > ₹399 get ₹0 shipping."""
+        test_cases = [
+            (Decimal('100.00'), '100.00', '50.00', '150.00'),
+            (Decimal('350.00'), '350.00', '50.00', '400.00'),
+            (Decimal('399.00'), '399.00', '50.00', '449.00'),
+            (Decimal('400.00'), '400.00', '0.00', '400.00'),
+            (Decimal('500.00'), '500.00', '0.00', '500.00'),
+            (Decimal('999.00'), '999.00', '0.00', '999.00'),
+        ]
+        for price, exp_subtotal, exp_shipping, exp_total in test_cases:
+            res = self._create_cart_order(price=price)
+            self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+            self.assertEqual(res.data['subtotal'], exp_subtotal)
+            self.assertEqual(res.data['shipping_charge'], exp_shipping)
+            self.assertEqual(res.data['total_amount'], exp_total)
+
+    def test_client_shipping_tampering_ignored_and_enforced(self) -> None:
+        """Client attempting to pass shipping_charge=0.00 on a ₹100 order is ignored/recalculated."""
+        res = self._create_cart_order(
+            price=Decimal('100.00'),
+            extra_payload={
+                'shipping_charge': '0.00',
+                'shipping': '0.00',
+                'total_amount': '100.00',
+            },
+        )
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res.data['subtotal'], '100.00')
+        self.assertEqual(res.data['shipping_charge'], '50.00')
+        self.assertEqual(res.data['total_amount'], '150.00')
+
+    def test_coupon_discount_preserves_free_delivery_for_qualifying_cart(self) -> None:
+        """Applying coupon on ₹400 subtotal order preserves free delivery."""
+        coupon = Coupon.objects.create(
+            code='SAVE50',
+            discount_type=DiscountType.FIXED,
+            discount_value=Decimal('50.00'),
+            minimum_cart_value=Decimal('100.00'),
+            is_active=True,
+        )
+        prod = Product.objects.create(
+            name='Party Hamper',
+            slug='party-hamper-400',
+            category=self.category,
+            price=Decimal('400.00'),
+            stock_quantity=10,
+            is_available=True,
+            is_active=True,
+        )
+        self.client.force_authenticate(user=self.customer)
+        self.client.delete('/api/cart/')
+        self.client.post('/api/cart/items/', {'product_id': str(prod.id), 'quantity': 1}, format='json')
+        coupon_res = self.client.post('/api/cart/coupon/', {'code': 'SAVE50'}, format='json')
+        self.assertEqual(coupon_res.status_code, status.HTTP_200_OK)
+
+        order_res = self.client.post(
+            '/api/orders/',
+            {
+                'address_id': str(self.addr_serviceable.id),
+                'store_id': self.store.id,
+                'payment_method': 'razorpay',
+            },
+            format='json',
+        )
+        self.assertEqual(order_res.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(order_res.data['subtotal'], '400.00')
+        self.assertEqual(order_res.data['discount_amount'], '50.00')
+        self.assertEqual(order_res.data['shipping_charge'], '0.00')
+        self.assertEqual(order_res.data['total_amount'], '350.00')
+
+    @patch('apps.orders.gateways.urllib.request.urlopen')
+    def test_razorpay_order_amount_matches_exact_total(self, mock_urlopen) -> None:
+        """Razorpay initialization amount in paise must strictly equal int(order.total_amount * 100)."""
+        captured_requests = []
+
+        def _mock_urlopen(req, *args, **kwargs):
+            body = json.loads(req.data.decode('utf-8'))
+            captured_requests.append(body)
+            return _FakeHttpResponse({
+                'id': f'rzp_order_{uuid.uuid4().hex[:6]}',
+                'amount': body['amount'],
+                'currency': 'INR',
+                'status': 'created',
+            })
+
+        mock_urlopen.side_effect = _mock_urlopen
+
+        # ₹400 order (free shipping) -> 40000 paise
+        res400 = self._create_cart_order(price=Decimal('400.00'))
+        self.assertEqual(res400.status_code, status.HTTP_201_CREATED)
+        order400_id = res400.data['id']
+
+        pay_res400 = self.client.post(f'/api/orders/{order400_id}/payment/create/', {}, format='json')
+        self.assertEqual(pay_res400.status_code, status.HTTP_200_OK)
+        self.assertEqual(captured_requests[-1]['amount'], 40000)
+
+        # ₹399 order (₹50 shipping -> ₹449.00) -> 44900 paise
+        res399 = self._create_cart_order(price=Decimal('399.00'))
+        self.assertEqual(res399.status_code, status.HTTP_201_CREATED)
+        order399_id = res399.data['id']
+
+        pay_res399 = self.client.post(f'/api/orders/{order399_id}/payment/create/', {}, format='json')
+        self.assertEqual(pay_res399.status_code, status.HTTP_200_OK)
+        self.assertEqual(captured_requests[-1]['amount'], 44900)
+
+    def test_cash_on_delivery_with_free_delivery(self) -> None:
+        """COD orders above ₹399 get ₹0 shipping and status CONFIRMED."""
+        res_cod = self._create_cart_order(price=Decimal('450.00'), payment_method='cod')
+        self.assertEqual(res_cod.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(res_cod.data['payment_method'], 'cod')
+        self.assertEqual(res_cod.data['order_status'], OrderStatus.CONFIRMED)
+        self.assertEqual(res_cod.data['subtotal'], '450.00')
+        self.assertEqual(res_cod.data['shipping_charge'], '0.00')
+        self.assertEqual(res_cod.data['total_amount'], '450.00')
+
+    def test_unserviceable_pincode_rejected_even_for_free_delivery_cart(self) -> None:
+        """Unserviceable delivery pincode rejected even when cart qualifies for free delivery."""
+        prod = Product.objects.create(
+            name='Qualifying Product',
+            slug='qualifying-product-500',
+            category=self.category,
+            price=Decimal('500.00'),
+            stock_quantity=10,
+            is_available=True,
+            is_active=True,
+        )
+        self.client.force_authenticate(user=self.customer)
+        self.client.delete('/api/cart/')
+        self.client.post('/api/cart/items/', {'product_id': str(prod.id), 'quantity': 1}, format='json')
+
+        res = self.client.post(
+            '/api/orders/',
+            {
+                'address_id': str(self.addr_unserviceable.id),
+                'store_id': self.store.id,
+                'payment_method': 'cod',
+            },
+            format='json',
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(Order.objects.filter(user=self.customer).count(), 0)
+
 
 
 

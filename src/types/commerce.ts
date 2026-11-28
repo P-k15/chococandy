@@ -151,6 +151,8 @@ export interface ApiCartSummary {
   readonly coupon_valid: boolean;
   readonly coupon_notice: string | null;
   readonly coupon?: ApiCouponSummary | null;
+  readonly free_delivery_threshold?: string;
+  readonly is_free_delivery?: boolean;
 }
 
 export interface ApiCart {
@@ -256,6 +258,8 @@ export interface ApiCheckoutValidationResponse {
     readonly discount_amount: string;
     readonly total_amount: string;
     readonly currency: string;
+    readonly free_delivery_threshold?: string;
+    readonly is_free_delivery?: boolean;
   };
 }
 

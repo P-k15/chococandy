@@ -297,18 +297,20 @@ class CartApiTests(APITestCase):
         )
         self.assertEqual(add_second.status_code, status.HTTP_201_CREATED)
         second_id = add_second.data['item']['id']
-        # 3 * 120.00 + 2 * 45.50 = 451.00 + 50.00 = 501.00
+        # 3 * 120.00 + 2 * 45.50 = 451.00 (> 399.00 => Free delivery, shipping 0.00)
         self.assertEqual(add_second.data['cart']['summary']['item_count'], 2)
         self.assertEqual(add_second.data['cart']['summary']['total_quantity'], 5)
         self.assertEqual(add_second.data['cart']['summary']['subtotal'], '451.00')
-        self.assertEqual(add_second.data['cart']['summary']['grand_total'], '501.00')
+        self.assertEqual(add_second.data['cart']['summary']['shipping'], '0.00')
+        self.assertEqual(add_second.data['cart']['summary']['grand_total'], '451.00')
 
         # PATCH quantity
         patch_resp = self.client.patch(f'/api/cart/items/{second_id}/', {'quantity': 4}, format='json')
         self.assertEqual(patch_resp.status_code, status.HTTP_200_OK)
-        # 360.00 + 4 * 45.50 (182.00) = 542.00
+        # 360.00 + 4 * 45.50 (182.00) = 542.00 (> 399.00 => Free delivery, shipping 0.00)
         self.assertEqual(patch_resp.data['cart']['summary']['subtotal'], '542.00')
-        self.assertEqual(patch_resp.data['cart']['summary']['grand_total'], '592.00')
+        self.assertEqual(patch_resp.data['cart']['summary']['shipping'], '0.00')
+        self.assertEqual(patch_resp.data['cart']['summary']['grand_total'], '542.00')
 
         # Invalid quantity rejected on PATCH
         self.assertEqual(
@@ -579,31 +581,34 @@ class CouponApiTests(APITestCase):
         self.assertEqual(val_res.data['code'], 'PCT20')
         self.assertEqual(val_res.data['subtotal'], '400.00')
         self.assertEqual(val_res.data['discount_amount'], '75.00')
-        self.assertEqual(val_res.data['grand_total'], '375.00')
+        self.assertEqual(val_res.data['grand_total'], '325.00')
         self.assertEqual(CouponUsage.objects.count(), 0)
 
         apply_res = self.client.post('/api/cart/coupon/', {'code': 'pct20'}, format='json')
         self.assertEqual(apply_res.status_code, status.HTTP_200_OK)
         self.assertEqual(apply_res.data['cart']['coupon']['code'], 'PCT20')
         self.assertEqual(apply_res.data['cart']['summary']['discount'], '75.00')
-        self.assertEqual(apply_res.data['cart']['summary']['grand_total'], '375.00')
+        self.assertEqual(apply_res.data['cart']['summary']['shipping'], '0.00')
+        self.assertEqual(apply_res.data['cart']['summary']['grand_total'], '325.00')
         # Applying coupon to cart must NOT create CouponUsage rows until Order checkout
         self.assertEqual(CouponUsage.objects.count(), 0)
 
-        # Replace coupon cleanly with FLAT500 -> discount capped at subtotal 400.00 -> grand_total = shipping 50.00
+        # Replace coupon cleanly with FLAT500 -> discount capped at subtotal 400.00 -> grand_total = 0.00 (free delivery)
         replace_res = self.client.post('/api/cart/coupon/', {'code': 'FLAT500'}, format='json')
         self.assertEqual(replace_res.status_code, status.HTTP_200_OK)
         self.assertEqual(replace_res.data['cart']['coupon']['code'], 'FLAT500')
         self.assertEqual(replace_res.data['cart']['summary']['discount'], '400.00')
-        self.assertEqual(replace_res.data['cart']['summary']['grand_total'], '50.00')
+        self.assertEqual(replace_res.data['cart']['summary']['shipping'], '0.00')
+        self.assertEqual(replace_res.data['cart']['summary']['grand_total'], '0.00')
 
-        # Remove coupon preserves items
+        # Remove coupon preserves items: subtotal 400.00 (> 399 => shipping 0.00) => grand_total 400.00
         remove_res = self.client.delete('/api/cart/coupon/')
         self.assertEqual(remove_res.status_code, status.HTTP_200_OK)
         self.assertIsNone(remove_res.data['cart']['coupon'])
         self.assertEqual(len(remove_res.data['cart']['items']), 1)
         self.assertEqual(remove_res.data['cart']['summary']['discount'], '0.00')
-        self.assertEqual(remove_res.data['cart']['summary']['grand_total'], '450.00')
+        self.assertEqual(remove_res.data['cart']['summary']['shipping'], '0.00')
+        self.assertEqual(remove_res.data['cart']['summary']['grand_total'], '400.00')
 
     def test_invalid_inactive_future_expired_empty_and_minimum_cart_coupons_rejected(self) -> None:
         self.client.force_authenticate(user=self.user_a)
@@ -697,4 +702,89 @@ class CouponApiTests(APITestCase):
         self.assertFalse(safe_get.data['summary']['coupon_valid'])
         self.assertIsNotNone(safe_get.data['summary']['coupon_notice'])
         self.assertEqual(safe_get.data['summary']['grand_total'], '250.00')
+
+
+class FreeDeliveryPromotionCartTests(APITestCase):
+    """Test suite for the advertised 'Free Delivery on Orders Above ₹399' promotion in cart."""
+
+    def setUp(self) -> None:
+        self.user = User.objects.create_user(
+            username='freedel_user',
+            email='freedel@example.com',
+            password='Password123!',
+        )
+        self.store = Store.objects.create(name='Davangere Store', slug='davangere', is_active=True)
+        self.cat = Category.objects.create(name='Chocolates', slug='chocolates')
+
+    def test_free_delivery_threshold_table(self) -> None:
+        """Verify exact shipping charges for required subtotal milestones."""
+        self.client.force_authenticate(user=self.user)
+
+        test_cases = [
+            (Decimal('100.00'), '100.00', '50.00', '150.00', False),
+            (Decimal('350.00'), '350.00', '50.00', '400.00', False),
+            (Decimal('399.00'), '399.00', '50.00', '449.00', False),
+            (Decimal('400.00'), '400.00', '0.00', '400.00', True),
+            (Decimal('500.00'), '500.00', '0.00', '500.00', True),
+            (Decimal('999.00'), '999.00', '0.00', '999.00', True),
+        ]
+
+        for price, exp_subtotal, exp_shipping, exp_total, exp_is_free in test_cases:
+            self.client.delete('/api/cart/')
+            prod = Product.objects.create(
+                name=f'Product {price}',
+                slug=f'prod-{price}',
+                price=price,
+                category=self.cat,
+                stock_quantity=100,
+                is_available=True,
+                is_active=True,
+            )
+            resp = self.client.post('/api/cart/items/', {'product_id': str(prod.id), 'quantity': 1}, format='json')
+            self.assertEqual(resp.status_code, status.HTTP_201_CREATED)
+            summary = resp.data['cart']['summary']
+            self.assertEqual(summary['subtotal'], exp_subtotal)
+            self.assertEqual(summary['shipping'], exp_shipping)
+            self.assertEqual(summary['grand_total'], exp_total)
+            self.assertEqual(summary.get('is_free_delivery'), exp_is_free)
+
+    def test_cart_quantity_increase_from_399_to_400_and_decrease_below_400(self) -> None:
+        """Increasing quantity from ₹399 to ₹400 unlocks free shipping; decreasing restores ₹50 shipping."""
+        self.client.force_authenticate(user=self.user)
+        # Unit price ₹1.00: 399 units = ₹399 subtotal
+        prod = Product.objects.create(
+            name='Single Rupee Candy',
+            slug='single-rupee-candy',
+            price=Decimal('1.00'),
+            category=self.cat,
+            stock_quantity=1000,
+            is_available=True,
+            is_active=True,
+        )
+        res = self.client.post('/api/cart/items/', {'product_id': str(prod.id), 'quantity': 399}, format='json')
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        item_id = res.data['item']['id']
+        summary = res.data['cart']['summary']
+        self.assertEqual(summary['subtotal'], '399.00')
+        self.assertEqual(summary['shipping'], '50.00')
+        self.assertEqual(summary['grand_total'], '449.00')
+        self.assertFalse(summary.get('is_free_delivery'))
+
+        # Increase quantity by 1 to reach ₹400
+        patch_res = self.client.patch(f'/api/cart/items/{item_id}/', {'quantity': 400}, format='json')
+        self.assertEqual(patch_res.status_code, status.HTTP_200_OK)
+        summary400 = patch_res.data['cart']['summary']
+        self.assertEqual(summary400['subtotal'], '400.00')
+        self.assertEqual(summary400['shipping'], '0.00')
+        self.assertEqual(summary400['grand_total'], '400.00')
+        self.assertTrue(summary400.get('is_free_delivery'))
+
+        # Decrease back to ₹399
+        patch_down = self.client.patch(f'/api/cart/items/{item_id}/', {'quantity': 399}, format='json')
+        self.assertEqual(patch_down.status_code, status.HTTP_200_OK)
+        summary399 = patch_down.data['cart']['summary']
+        self.assertEqual(summary399['subtotal'], '399.00')
+        self.assertEqual(summary399['shipping'], '50.00')
+        self.assertEqual(summary399['grand_total'], '449.00')
+        self.assertFalse(summary399.get('is_free_delivery'))
 

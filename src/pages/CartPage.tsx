@@ -295,10 +295,69 @@ export function CartPage() {
           <div className="cart-summary-row">
             <span>Shipping</span>
             <span>
-              {CURRENCY_SYMBOL}
-              {summary.shipping.toFixed(2)}
+              {summary.shipping === 0 && summary.subtotal > 399 ? (
+                <span className="cart-shipping-free" style={{ color: '#059669', fontWeight: 700 }}>
+                  FREE
+                </span>
+              ) : (
+                <>
+                  {CURRENCY_SYMBOL}
+                  {summary.shipping.toFixed(2)}
+                </>
+              )}
             </span>
           </div>
+
+          {summary.itemCount > 0 ? (
+            summary.subtotal > 399 ? (
+              <div
+                className="free-delivery-badge"
+                role="status"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: 'var(--radius-md, 8px)',
+                  background: '#ecfdf5',
+                  color: '#065f46',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  margin: '0.5rem 0 0.75rem',
+                }}
+              >
+                <i className="fas fa-truck" aria-hidden="true" style={{ color: '#059669' }} />
+                <span>You've unlocked FREE delivery!</span>
+              </div>
+            ) : (
+              <div
+                className="free-delivery-incentive"
+                role="status"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.45rem',
+                  padding: '0.55rem 0.75rem',
+                  borderRadius: 'var(--radius-md, 8px)',
+                  background: '#fdf4ff',
+                  border: '1px solid #f0abfc',
+                  color: '#86198f',
+                  fontSize: '0.8rem',
+                  fontWeight: 600,
+                  margin: '0.5rem 0 0.75rem',
+                }}
+              >
+                <i className="fas fa-shipping-fast" aria-hidden="true" style={{ color: '#a21caf' }} />
+                <span>
+                  Add {CURRENCY_SYMBOL}
+                  {summary.subtotal % 1 === 0
+                    ? 400 - summary.subtotal
+                    : (400 - summary.subtotal).toFixed(2)}{' '}
+                  more to your cart to unlock FREE delivery!
+                </span>
+              </div>
+            )
+          ) : null}
 
           {appliedCoupon || summary.discount > 0 ? (
             <div className="cart-summary-row" style={{ color: '#065f46', fontWeight: 600 }}>

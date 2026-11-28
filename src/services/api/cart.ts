@@ -118,6 +118,11 @@ export function mapApiCartToState(apiCart: ApiCart): BackendCartState {
       discount,
       grandTotal: parseDecimal(apiCart.summary.grand_total, 0),
       itemCount: apiCart.summary.total_quantity,
+      isFreeDelivery:
+        apiCart.summary.is_free_delivery ??
+        (parseDecimal(apiCart.summary.shipping, 0) === 0 &&
+          parseDecimal(apiCart.summary.subtotal, 0) > 399 &&
+          apiCart.items.length > 0),
     },
   };
 }
