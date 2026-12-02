@@ -35,10 +35,6 @@ const STORE_DETAILS = {
   effectiveDate: '2 December 2026',
 } as const;
 
-function Placeholder({ children }: { readonly children: string }) {
-  return <mark className="policy-placeholder">{children}</mark>;
-}
-
 function SupportEmailLink() {
   return <a href={STORE_DETAILS.emailHref}>{STORE_DETAILS.email}</a>;
 }
@@ -82,7 +78,6 @@ interface LegalPageShellProps {
   readonly heading: string;
   readonly subtitle: string;
   readonly icon: string;
-  readonly hasPendingClientFields?: boolean;
   readonly children: ReactNode;
 }
 
@@ -91,7 +86,6 @@ function LegalPageShell({
   heading,
   subtitle,
   icon,
-  hasPendingClientFields = false,
   children,
 }: LegalPageShellProps) {
   const location = useLocation();
@@ -144,18 +138,6 @@ function LegalPageShell({
         })}
       </nav>
 
-      {hasPendingClientFields ? (
-        <div className="legal-notice-banner" role="note">
-          <i className="fas fa-info-circle" aria-hidden="true" style={{ marginTop: '0.15rem', flexShrink: 0 }} />
-          <div>
-            <strong>Pending Client Confirmation:</strong> Verified {STORE_DETAILS.businessName} contact details and
-            published product policies are active below. Only the bracketed sections highlighted in amber await final
-            confirmation from the store owner (such as operational timelines, tax disclosures, or designated officer
-            details).
-          </div>
-        </div>
-      ) : null}
-
       <article className="cart-card legal-policy-card">{children}</article>
     </div>
   );
@@ -168,7 +150,6 @@ export function PrivacyPolicyPage() {
       heading="Privacy Policy"
       subtitle="How customer information is collected, processed, and safeguarded on CHOCOCANDY Davangere."
       icon="fas fa-user-shield"
-      hasPendingClientFields
     >
       <p className="legal-meta">
         Store Business Name: <strong>{STORE_DETAILS.businessName}</strong> &bull; Effective Date:{' '}
@@ -214,10 +195,6 @@ export function PrivacyPolicyPage() {
           payment gateways (such as Razorpay when enabled) or delivery partners occurs solely as required to complete
           your requested transaction.
         </p>
-        <p>
-          Additional third-party analytics, marketing, or retention periods:{' '}
-          <Placeholder>[DISCLOSE ANY ANALYTICS, RETENTION TIMELINES &amp; COOKIE PRACTICES CONFIRMED BY CLIENT]</Placeholder>.
-        </p>
       </section>
 
       <section className="legal-section">
@@ -239,7 +216,6 @@ export function TermsAndConditionsPage() {
       heading="Terms and Conditions"
       subtitle="Clear terms governing orders, pricing, delivery serviceability, product policies, and website usage."
       icon="fas fa-file-contract"
-      hasPendingClientFields
     >
       <p className="legal-meta">
         Business: <strong>{STORE_DETAILS.businessName}</strong> &bull; Store PIN Code: <strong>{STORE_DETAILS.pincode}</strong>{' '}
@@ -387,8 +363,7 @@ export function TermsAndConditionsPage() {
         <p>
           For any order issue, complaint, or consumer grievance, please contact us at <SupportEmailLink /> or{' '}
           <SupportPhoneLink />, or visit our <Link to={ROUTES.GRIEVANCE_REDRESSAL}>Grievance Redressal</Link> page.
-          These Terms are governed by the laws of India. Formal court jurisdiction:{' '}
-          <Placeholder>[APPLICABLE JURISDICTION COURTS (e.g., DAVANGERE, KARNATAKA) — TO BE CONFIRMED BY CLIENT]</Placeholder>.
+          These Terms are governed by the laws of India.
         </p>
       </section>
     </LegalPageShell>
@@ -402,7 +377,6 @@ export function ShippingPolicyPage() {
       heading="Shipping and Delivery Policy"
       subtitle="Local parcel delivery via Rapido Parcels, store pickup, and delivery charges from CHOCOCANDY Davangere."
       icon="fas fa-shipping-fast"
-      hasPendingClientFields
     >
       <p className="legal-meta">
         Fulfillment Origin: <strong>{STORE_DETAILS.businessName}</strong> — {STORE_DETAILS.fullAddress} (Store PIN Code:{' '}
@@ -430,8 +404,8 @@ export function ShippingPolicyPage() {
             rider availability).
           </li>
           <li>
-            Same-day delivery order cut-off time:{' '}
-            <Placeholder>[SAME-DAY CUT-OFF TIME — e.g., ORDERS BEFORE HH:MM — TO BE CONFIRMED BY CLIENT]</Placeholder>.
+            <strong>Same-Day Delivery Cut-Off Time:</strong> Orders confirmed before <strong>9:00 PM</strong> qualify
+            for same-day local dispatch via Rapido Parcels.
           </li>
           <li>
             <strong>Store Pickup Availability &amp; Hours:</strong> Store pickup is available from our Davangere store (
@@ -456,10 +430,6 @@ export function ShippingPolicyPage() {
           Because deliveries are fulfilled via <strong>Rapido Parcels</strong>, transit times depend on rider
           availability, local traffic, and courier operating conditions. Customers must provide an accurate delivery
           address, serviceable PIN code, and reachable phone number to accept the parcel.
-        </p>
-        <p>
-          Policy for missed delivery attempts or recipient unavailability:{' '}
-          <Placeholder>[RE-ATTEMPT FEES, RECIPIENT UNAVAILABILITY &amp; HANDLING RULES — TO BE CONFIRMED BY CLIENT]</Placeholder>.
         </p>
       </section>
     </LegalPageShell>
@@ -627,7 +597,6 @@ export function GrievanceRedressalPage() {
       heading="Grievance Redressal"
       subtitle="Customer complaint channels, response process, and statutory consumer grievance support."
       icon="fas fa-balance-scale"
-      hasPendingClientFields
     >
       <section className="legal-section">
         <h2>1. Business &amp; Customer Support Contact Details</h2>
@@ -672,12 +641,8 @@ export function GrievanceRedressalPage() {
             phone call to your registered number.
           </li>
           <li>
-            <strong>Acknowledgment Timeline:</strong>{' '}
-            <Placeholder>[ACKNOWLEDGMENT TIMELINE — TO BE CONFIRMED BY CLIENT]</Placeholder>
-          </li>
-          <li>
-            <strong>Resolution Timeline:</strong>{' '}
-            <Placeholder>[RESOLUTION TIMELINE — TO BE CONFIRMED BY CLIENT]</Placeholder>
+            <strong>Acknowledgment Timing:</strong> Complaints and inquiries are acknowledged between{' '}
+            <strong>10:00 AM and 9:00 PM</strong>.
           </li>
         </ul>
       </section>
