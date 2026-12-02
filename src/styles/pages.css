@@ -3572,6 +3572,40 @@
   overflow-wrap: anywhere;
 }
 
+.legal-policy-card a:not(.btn) {
+  color: var(--brand-purple-vibrant);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.legal-policy-card a:not(.btn):hover {
+  color: var(--brand-purple);
+}
+
+.legal-policy-highlight {
+  background: var(--brand-purple-subtle);
+  border: 1.5px solid #D8B4FE;
+  border-left: 4px solid var(--brand-purple-vibrant);
+  border-radius: 12px;
+  padding: 1rem 1.2rem;
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.legal-policy-highlight h3 {
+  margin: 0;
+  font-size: 1rem;
+  color: var(--brand-purple);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
 .legal-meta {
   margin: 0;
   font-size: 0.875rem;
