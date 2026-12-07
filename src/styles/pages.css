@@ -3692,3 +3692,296 @@
     padding: 0.42rem 0.75rem;
   }
 }
+
+/* =========================
+ * 10. Temporary Maintenance Page
+ * ========================= */
+.maintenance-shell {
+  position: relative;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  background:
+    radial-gradient(circle at 18% 18%, rgba(255, 101, 132, 0.34) 0%, transparent 45%),
+    radial-gradient(circle at 82% 80%, rgba(157, 78, 221, 0.38) 0%, transparent 48%),
+    linear-gradient(145deg, #1A032F 0%, #3E0E6D 48%, #6B1BB5 85%, #4A0E58 100%);
+}
+
+.maintenance-backdrop {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.maintenance-orb {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(55px);
+  opacity: 0.48;
+  animation: maintenanceFloat 9s ease-in-out infinite;
+}
+
+.maintenance-orb--purple {
+  width: 340px;
+  height: 340px;
+  top: -80px;
+  left: -60px;
+  background: radial-gradient(circle, #9D4EDD 0%, transparent 70%);
+}
+
+.maintenance-orb--pink {
+  width: 320px;
+  height: 320px;
+  bottom: -90px;
+  right: -50px;
+  background: radial-gradient(circle, #FF6584 0%, transparent 70%);
+  animation-delay: -3.5s;
+}
+
+.maintenance-orb--gold {
+  width: 220px;
+  height: 220px;
+  top: 55%;
+  left: 65%;
+  background: radial-gradient(circle, rgba(255, 215, 0, 0.38) 0%, transparent 72%);
+  animation-delay: -6s;
+}
+
+.maintenance-sparkle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #FFF8D6;
+  box-shadow: 0 0 12px rgba(255, 215, 0, 0.85);
+  animation: maintenanceTwinkle 3.8s ease-in-out infinite;
+}
+
+.maintenance-sparkle--1 {
+  top: 18%;
+  left: 22%;
+}
+
+.maintenance-sparkle--2 {
+  top: 24%;
+  right: 20%;
+  animation-delay: -1.1s;
+}
+
+.maintenance-sparkle--3 {
+  bottom: 20%;
+  left: 18%;
+  background: #FFD1DC;
+  animation-delay: -2.2s;
+}
+
+.maintenance-sparkle--4 {
+  bottom: 24%;
+  right: 22%;
+  animation-delay: -3.1s;
+}
+
+.maintenance-card {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 580px;
+  padding: 2.75rem 2.35rem 2.25rem;
+  border-radius: 28px;
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.06) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  box-shadow:
+    0 24px 60px rgba(15, 2, 30, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  text-align: center;
+  color: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.15rem;
+  box-sizing: border-box;
+}
+
+.maintenance-brand {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  padding: 0.45rem 1.05rem;
+  border-radius: 9999px;
+  background: rgba(26, 3, 47, 0.45);
+  border: 1px solid rgba(255, 215, 0, 0.35);
+  box-shadow: 0 4px 16px rgba(26, 3, 47, 0.3);
+}
+
+.maintenance-brand-emblem {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.maintenance-brand-emblem svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.maintenance-brand-wordmark {
+  font-family: var(--font-family-display);
+  font-weight: 800;
+  font-size: 1.25rem;
+  letter-spacing: 0.04em;
+  background: var(--gradient-metallic-gold);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.45));
+}
+
+.maintenance-illustration {
+  width: 100%;
+  max-width: 220px;
+  margin-top: 0.25rem;
+}
+
+.maintenance-illustration svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.maintenance-svg-float {
+  animation: maintenanceFloatSmall 4.6s ease-in-out infinite;
+}
+
+.maintenance-svg-gear {
+  animation: maintenancePulse 4s ease-in-out infinite;
+}
+
+.maintenance-heading {
+  margin: 0;
+  font-family: var(--font-family-display);
+  font-weight: 800;
+  font-size: clamp(1.7rem, 4vw, 2.35rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #FFFFFF;
+  text-shadow: 0 3px 14px rgba(26, 3, 47, 0.45);
+}
+
+.maintenance-description {
+  margin: 0;
+  max-width: 48ch;
+  font-size: 1.02rem;
+  line-height: 1.7;
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.maintenance-note {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 600;
+  color: #FFD1DC;
+  letter-spacing: 0.01em;
+}
+
+.maintenance-footer {
+  margin-top: 0.5rem;
+  padding-top: 1.15rem;
+  width: 100%;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 0.85rem;
+  color: rgba(255, 255, 255, 0.74);
+}
+
+@keyframes maintenanceFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(12px, -16px, 0) scale(1.06);
+  }
+}
+
+@keyframes maintenanceFloatSmall {
+  0%,
+  100% {
+    transform: translate(64px, 44px);
+  }
+  50% {
+    transform: translate(64px, 38px);
+  }
+}
+
+@keyframes maintenancePulse {
+  0%,
+  100% {
+    opacity: 0.85;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes maintenanceTwinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.8);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.25);
+  }
+}
+
+@media (max-width: 640px) {
+  .maintenance-shell {
+    padding: 1rem;
+  }
+
+  .maintenance-card {
+    padding: 2rem 1.35rem 1.75rem;
+    border-radius: 22px;
+    gap: 0.95rem;
+  }
+
+  .maintenance-brand-wordmark {
+    font-size: 1.1rem;
+  }
+
+  .maintenance-illustration {
+    max-width: 185px;
+  }
+
+  .maintenance-description {
+    font-size: 0.95rem;
+    line-height: 1.62;
+  }
+
+  .maintenance-note {
+    font-size: 0.88rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .maintenance-orb,
+  .maintenance-sparkle,
+  .maintenance-svg-float,
+  .maintenance-svg-gear {
+    animation: none;
+  }
+}
