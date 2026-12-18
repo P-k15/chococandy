@@ -7,7 +7,6 @@ export * from './ForgotPasswordPage';
 export * from './HomePage';
 export * from './LegalPages';
 export * from './LoginPage';
-export * from './MaintenancePage';
 export * from './NotFoundPage';
 export * from './OrdersPage';
 export * from './ProductDetailPage';

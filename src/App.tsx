@@ -1,7 +1,6 @@
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from '@/components';
 import { AppShell } from '@/components/layout/AppShell';
-import { MAINTENANCE_MODE } from '@/config/maintenance';
 import { LEGACY_ROUTES, ROUTES } from '@/config/routes';
 import { AppProviders } from '@/context';
 import {
@@ -15,7 +14,6 @@ import {
   GrievanceRedressalPage,
   HomePage,
   LoginPage,
-  MaintenancePage,
   NotFoundPage,
   OrdersPage,
   PrivacyPolicyPage,
@@ -177,12 +175,8 @@ export function AppRoutes() {
   );
 }
 
-/** Root application component with reversible maintenance gate, AppProviders, and BrowserRouter */
+/** Root application component with AppProviders and BrowserRouter */
 export function App() {
-  if (MAINTENANCE_MODE) {
-    return <MaintenancePage />;
-  }
-
   return (
     <AppProviders>
       <BrowserRouter>
