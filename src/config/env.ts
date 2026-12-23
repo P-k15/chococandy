@@ -1,8 +1,8 @@
 /** Validated runtime environment configuration for the CHOCOCANDY frontend. */
 
 export const DEFAULT_API_TIMEOUT_MS = 15_000;
-export const PRODUCTION_API_BASE_URL = 'https://chococandy.onrender.com/api';
-export const PRODUCTION_DJANGO_ADMIN_URL = 'https://chococandy.onrender.com/admin/';
+export const PRODUCTION_API_BASE_URL = 'https://api.chococandy.in/api';
+export const PRODUCTION_DJANGO_ADMIN_URL = 'https://api.chococandy.in/admin/';
 
 /** Known production frontend hostnames that must strictly communicate with the production backend. */
 export const PRODUCTION_FRONTEND_HOSTNAMES = new Set([
@@ -89,7 +89,7 @@ function parseTimeoutMs(rawValue: unknown): number {
 /**
  * Resolve the Django Admin URL:
  * 1. If VITE_DJANGO_ADMIN_URL is provided, normalize and use it.
- * 2. Otherwise derive from apiBaseUrl origin (e.g. https://chococandy.onrender.com/api -> https://chococandy.onrender.com/admin/).
+ * 2. Otherwise derive from apiBaseUrl origin (e.g. https://api.chococandy.in/api -> https://api.chococandy.in/admin/).
  * 3. Fallback to sensible development default: http://127.0.0.1:8000/admin/
  */
 export function resolveDjangoAdminUrl(
